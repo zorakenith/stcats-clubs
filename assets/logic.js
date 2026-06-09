@@ -35,3 +35,13 @@ export function findClashes(clubs) {
   }
   return out;
 }
+
+export function costSummary(picks) {
+  let from = 0;
+  let approx = false;
+  for (const c of picks) {
+    from += c.cost.from;
+    if (c.cost.perDay || c.cost.to != null || c.sessionRule === "choose") approx = true;
+  }
+  return { from, approx };
+}

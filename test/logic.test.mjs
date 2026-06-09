@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { toMinutes, sessionsOverlap } from "../assets/logic.js";
 import { clubClash, findClashes } from "../assets/logic.js";
+import { costSummary } from "../assets/logic.js";
 
 test("toMinutes parses HH:MM", () => {
   assert.equal(toMinutes("15:40"), 940);
@@ -73,4 +74,27 @@ test("findClashes: returns every clashing pair once", () => {
   assert.equal(out[0].a.id, "a");
   assert.equal(out[0].b.id, "b");
   assert.equal(out[0].day, "Mon");
+});
+
+test("costSummary: plain clubs sum exactly", () => {
+  const picks = [
+    { cost: { from: 350, perDay: false }, sessionRule: "all" },
+    { cost: { from: 320, perDay: false }, sessionRule: "all" },
+  ];
+  assert.deepEqual(costSummary(picks), { from: 670, approx: false });
+});
+
+test("costSummary: perDay or range or choose makes it approximate", () => {
+  const picks = [
+    { cost: { from: 355, perDay: true }, sessionRule: "choose" },
+    { cost: { from: 350, perDay: false }, sessionRule: "all" },
+  ];
+  assert.deepEqual(costSummary(picks), { from: 705, approx: true });
+  const range = [{ cost: { from: 690, to: 1350, perDay: false }, sessionRule: "flexible" }];
+  assert.equal(costSummary(range).approx, true);
+});
+
+test("costSummary: free clubs add zero", () => {
+  const picks = [{ cost: { from: 0, perDay: false }, sessionRule: "all" }];
+  assert.deepEqual(costSummary(picks), { from: 0, approx: false });
 });
