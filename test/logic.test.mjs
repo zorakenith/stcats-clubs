@@ -152,7 +152,9 @@ test("sort by day puts Monday clubs before Friday, flexible last", () => {
 test("sort by name is alphabetical and does not mutate input", () => {
   const before = CLUBS.map((c) => c.id).join(",");
   const out = sortClubs(CLUBS, "name");
-  assert.ok(out[0].name.localeCompare(out[1].name) <= 0);
+  for (let i = 1; i < out.length; i++) {
+    assert.ok(out[i - 1].name.localeCompare(out[i].name) <= 0);
+  }
   assert.equal(CLUBS.map((c) => c.id).join(","), before);
 });
 
@@ -199,4 +201,38 @@ test("loadState: malformed children entries are dropped", () => {
     [STORAGE_KEY]: JSON.stringify({ version: 1, children: [{ bogus: true }, null] }),
   });
   assert.deepEqual(loadState(s, new Set()).children, []);
+});
+
+test("loadState: duplicate picks are deduped", () => {
+  const s = fakeStorage();
+  saveState(s, {
+    version: 1,
+    children: [{ id: "c1", name: "Ann", year: "1", picks: ["art-y12", "art-y12"] }],
+  });
+  const out = loadState(s, new Set(["art-y12"]));
+  assert.deepEqual(out.children[0].picks, ["art-y12"]);
+});
+
+test("loadState: unexpected version still loads validated children as v1", () => {
+  const s = fakeStorage({
+    [STORAGE_KEY]: JSON.stringify({
+      version: 2,
+      children: [{ id: "c1", name: "Ann", year: "1", picks: ["art-y12"] }],
+    }),
+  });
+  const out = loadState(s, new Set(["art-y12"]));
+  assert.equal(out.version, 1);
+  assert.equal(out.children.length, 1);
+});
+
+test("empty filter arrays mean no constraint", () => {
+  const out = filterClubs(CLUBS, { ...defaultFilters(), years: [] });
+  assert.equal(out.length, CLUBS.length);
+});
+
+test("combined filters: year + pillar + freeOnly", () => {
+  const out = filterClubs(CLUBS, {
+    ...defaultFilters(), years: ["2"], pillars: ["Leadership"], freeOnly: true,
+  });
+  assert.deepEqual(out.map((c) => c.id), ["french-singing-y2"]);
 });

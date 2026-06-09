@@ -12,6 +12,8 @@ export function sessionsOverlap(a, b) {
   return toMinutes(a.start) < toMinutes(b.end) && toMinutes(b.start) < toMinutes(a.end);
 }
 
+// Returns only the FIRST overlapping day for a pair; not exhaustive.
+// UI code needing per-session collisions should use sessionsOverlap directly.
 export function clubClash(a, b) {
   if (a.sessionRule === "flexible" || b.sessionRule === "flexible") return null;
   for (const sa of a.sessions) {
@@ -53,7 +55,7 @@ export function defaultFilters() {
 export function filterClubs(clubs, f) {
   const q = f.query.trim().toLowerCase();
   return clubs.filter((c) => {
-    if (!c.years.some((y) => f.years.includes(y))) return false;
+    if (f.years.length && !c.years.some((y) => f.years.includes(y))) return false;
     if (f.pillars.length && !f.pillars.includes(c.pillar)) return false;
     if (f.terms.length && !f.terms.some((t) => c.terms[t])) return false;
     if (f.freeOnly && !c.free) return false;
@@ -100,7 +102,7 @@ export function loadState(storage, validClubIds) {
       id: ch.id,
       name: ch.name,
       year: ch.year,
-      picks: ch.picks.filter((p) => validClubIds.has(p)),
+      picks: [...new Set(ch.picks.filter((p) => validClubIds.has(p)))],
     }));
   return { version: 1, children };
 }
