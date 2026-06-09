@@ -1,0 +1,64 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { CLUBS, GLOBAL_INFO } from "../assets/clubs.js";
+
+const PILLARS = ["Arts", "Design", "Intellectual", "Leadership", "Sport"];
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const RULES = ["all", "choose", "flexible"];
+const SIGNUPS = ["schoolsbuddy", "music-form", "tennis-form", "tell-teacher"];
+const TIME = /^\d{2}:\d{2}$/;
+
+test("23 clubs, unique ids", () => {
+  assert.equal(CLUBS.length, 23);
+  assert.equal(new Set(CLUBS.map((c) => c.id)).size, 23);
+});
+
+test("every club record is well-formed", () => {
+  for (const c of CLUBS) {
+    assert.ok(c.name.length > 0, c.id);
+    assert.ok(PILLARS.includes(c.pillar), c.id);
+    assert.ok(c.years.length > 0 && c.years.every((y) => ["1", "2"].includes(y)), c.id);
+    assert.ok(RULES.includes(c.sessionRule), c.id);
+    assert.ok(SIGNUPS.includes(c.signup), c.id);
+    assert.equal(typeof c.teacher, "string", c.id);
+    assert.ok(c.description.length > 0, c.id);
+    assert.equal(typeof c.cost.display, "string", c.id);
+    assert.equal(typeof c.cost.from, "number", c.id);
+    assert.equal(typeof c.free, "boolean", c.id);
+    assert.equal(typeof c.medicalId, "boolean", c.id);
+    assert.equal(typeof c.paidToInstructor, "boolean", c.id);
+    assert.equal(typeof c.terms.autumn, "boolean", c.id);
+    for (const s of c.sessions) {
+      assert.ok(DAYS.includes(s.day), c.id);
+      assert.match(s.start, TIME, c.id);
+      assert.match(s.end, TIME, c.id);
+    }
+    if (c.sessionRule !== "flexible") assert.ok(c.sessions.length > 0, c.id);
+  }
+});
+
+test("sport clubs require medical id; free clubs cost 0", () => {
+  for (const c of CLUBS) {
+    if (c.pillar === "Sport") assert.equal(c.medicalId, true, c.id);
+    if (c.free) assert.equal(c.cost.from, 0, c.id);
+  }
+});
+
+test("booklet spot-checks", () => {
+  const byId = Object.fromEntries(CLUBS.map((c) => [c.id, c]));
+  assert.equal(byId["gymnastics-y2"].sessionRule, "all");
+  assert.equal(byId["gymnastics-y2"].cost.from, 700);
+  assert.equal(byId["robotics-y12"].sessionRule, "choose");
+  assert.equal(byId["swimming"].terms.spring, false);
+  assert.equal(byId["swimming"].sessionRule, "flexible");
+  assert.equal(byId["football-boys-y1"].sessions[0].day, "Wed");
+  assert.equal(byId["football-boys-y2"].sessions[0].day, "Thu");
+  assert.equal(byId["french-singing-y2"].free, true);
+  assert.equal(byId["tennis"].signup, "tennis-form");
+  assert.equal(byId["music-y2"].signup, "music-form");
+});
+
+test("global info present", () => {
+  assert.ok(GLOBAL_INFO.signupDates.close.includes("21 June"));
+  assert.ok(GLOBAL_INFO.noClubDates.length >= 8);
+});
