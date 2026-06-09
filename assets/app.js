@@ -215,11 +215,72 @@ function renderFooter() {
     GLOBAL_INFO.noClubDates.map((x) => `<li>${esc(x)}</li>`).join("");
 }
 
-// ---------- children view (Task 11 fills this in) ----------
+// ---------- children view ----------
+function weeklyStrip(picked, clashes) {
+  const clashIds = new Set(clashes.flatMap((x) => [x.a.id, x.b.id]));
+  const possibleIds = new Set(
+    clashes.filter((x) => x.possible).flatMap((x) => [x.a.id, x.b.id]));
+  const fixed = picked.filter((c) => c.sessionRule !== "flexible");
+  const flex = picked.filter((c) => c.sessionRule === "flexible");
+  const cols = DAY_ORDER.map((day) => {
+    const slots = fixed
+      .flatMap((c) => c.sessions.filter((s) => s.day === day).map((s) => ({ c, s })))
+      .sort((a, b) => a.s.start.localeCompare(b.s.start))
+      .map(({ c, s }) => {
+        const cls = clashIds.has(c.id)
+          ? (possibleIds.has(c.id) ? "slot maybe" : "slot clash")
+          : "slot";
+        return `<div class="${cls}" title="${esc(c.name)} ${s.start}–${s.end}">
+          ${esc(s.start)} ${esc(c.name)}</div>`;
+      })
+      .join("");
+    return `<div class="day"><h4>${day}</h4>${slots}</div>`;
+  }).join("");
+  const flexNote = flex.length
+    ? `<p class="flex-note">Flexible day (arrange directly): ${flex.map((c) => esc(c.name)).join(", ")}</p>`
+    : "";
+  return `<div class="week">${cols}</div>${flexNote}`;
+}
+
+function childCard(child) {
+  const picked = child.picks.map((id) => CLUB_BY_ID[id]).filter(Boolean);
+  const clashes = findClashes(picked);
+  const { from, approx } = costSummary(picked);
+
+  const rows = picked.map((c) => `
+    <div class="pick-row">
+      <span>${esc(c.name)}${c.variant ? ` (${esc(c.variant)})` : ""}</span>
+      <span class="when">${esc(sessionsLabel(c))}</span>
+      <span class="cost">${esc(c.cost.display)}</span>
+      <button class="unpick" data-act="unpick" data-child="${child.id}" data-id="${c.id}">remove</button>
+    </div>`).join("");
+
+  const clashBanners = clashes.map((x) => `
+    <div class="clash-banner${x.possible ? " possible" : ""}">
+      ${x.possible ? "⚠ Possible clash" : "⚠ Clash"} on <strong>${x.day}</strong>:
+      ${esc(x.a.name)} and ${esc(x.b.name)}${x.possible ? " — depends which day you choose" : ""}.
+    </div>`).join("");
+
+  const total = picked.length
+    ? `<p class="total">Total: ${approx ? "from " : ""}€${from.toLocaleString("en")}/year${
+        approx ? " <small>(some picks are per-day or range priced)</small>" : ""}</p>`
+    : `<p class="empty-note">No picks yet — add clubs from the Browse tab.</p>`;
+
+  return `
+    <div class="child-card">
+      <h3>${esc(child.name)} · Year ${child.year}
+        <button class="remove" data-act="remove-child" data-child="${child.id}">remove child</button>
+      </h3>
+      ${rows}${clashBanners}${total}
+      ${picked.some((c) => c.sessionRule !== "flexible") || picked.length ? weeklyStrip(picked, clashes) : ""}
+    </div>`;
+}
+
 function renderKids() {
   $("#kid-count").textContent = state.children.length ? `(${state.children.length})` : "";
-  $("#children-list").innerHTML =
-    `<p class="empty-note">Child planner coming in Task 11.</p>`;
+  $("#children-list").innerHTML = state.children.length
+    ? state.children.map(childCard).join("")
+    : `<p class="empty-note">Add a child above, then pick clubs from the Browse tab.<br>Everything stays on this device.</p>`;
 }
 
 // ---------- boot ----------
