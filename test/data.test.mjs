@@ -25,6 +25,8 @@ test("every club record is well-formed", () => {
     assert.equal(typeof c.cost.display, "string", c.id);
     assert.equal(typeof c.cost.from, "number", c.id);
     assert.equal(typeof c.free, "boolean", c.id);
+    assert.equal(typeof c.medicalId, "boolean", c.id);
+    assert.equal(typeof c.paidToInstructor, "boolean", c.id);
     assert.equal(typeof c.terms.autumn, "boolean", c.id);
     for (const s of c.sessions) {
       assert.ok(DAYS.includes(s.day), c.id);

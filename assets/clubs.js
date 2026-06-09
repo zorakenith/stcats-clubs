@@ -1,5 +1,14 @@
 // Data transcribed from the St Catherine's Lower School Co-Curricular
 // Programme Booklet 2026-27. Y1/Y2 clubs only. Verify against SchoolsBuddy.
+// Field contracts for consumers (logic.js):
+// - terms.{autumn,spring,summer} are authoritative for term filtering;
+//   termLabel is display-only and may be narrower (e.g. "Sept–May").
+// - cost.from is the minimum annual cost. cost.perDay:true means the fee is
+//   per chosen day per week (sessionRule "choose" => total depends on days
+//   picked). Cost code must NEVER multiply automatically — sum cost.from and
+//   flag the total as approximate ("from €X").
+// - sessions lists potential slots; sessionRule: "all" = attend every one,
+//   "choose" = pick day(s), "flexible" = day arranged individually (empty sessions).
 
 export const CLUBS = [
   // ---------- THE ARTS ----------

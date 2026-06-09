@@ -17,7 +17,7 @@ No build step. Serve locally:
 
 ## Test
 
-    node --test test/
+    node --test 'test/*.mjs'
 
 ## Deploy
 
