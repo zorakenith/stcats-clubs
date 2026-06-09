@@ -45,3 +45,19 @@ export function costSummary(picks) {
   }
   return { from, approx };
 }
+
+export function defaultFilters() {
+  return { years: ["1", "2"], pillars: [], terms: [], freeOnly: false, query: "" };
+}
+
+export function filterClubs(clubs, f) {
+  const q = f.query.trim().toLowerCase();
+  return clubs.filter((c) => {
+    if (!c.years.some((y) => f.years.includes(y))) return false;
+    if (f.pillars.length && !f.pillars.includes(c.pillar)) return false;
+    if (f.terms.length && !f.terms.some((t) => c.terms[t])) return false;
+    if (f.freeOnly && !c.free) return false;
+    if (q && !c.name.toLowerCase().includes(q)) return false;
+    return true;
+  });
+}

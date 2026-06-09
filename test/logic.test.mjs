@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { toMinutes, sessionsOverlap } from "../assets/logic.js";
 import { clubClash, findClashes } from "../assets/logic.js";
 import { costSummary } from "../assets/logic.js";
+import { filterClubs, defaultFilters } from "../assets/logic.js";
+import { CLUBS } from "../assets/clubs.js";
 
 test("toMinutes parses HH:MM", () => {
   assert.equal(toMinutes("15:40"), 940);
@@ -97,4 +99,35 @@ test("costSummary: perDay or range or choose makes it approximate", () => {
 test("costSummary: free clubs add zero", () => {
   const picks = [{ cost: { from: 0, perDay: false }, sessionRule: "all" }];
   assert.deepEqual(costSummary(picks), { from: 0, approx: false });
+});
+
+test("defaultFilters matches all 23 clubs", () => {
+  assert.equal(filterClubs(CLUBS, defaultFilters()).length, 23);
+});
+
+test("filter by year 1 only", () => {
+  const out = filterClubs(CLUBS, { ...defaultFilters(), years: ["1"] });
+  assert.ok(out.every((c) => c.years.includes("1")));
+  assert.ok(out.some((c) => c.id === "cooking-y1"));
+  assert.ok(!out.some((c) => c.id === "gymnastics-y2"));
+});
+
+test("filter by pillar", () => {
+  const out = filterClubs(CLUBS, { ...defaultFilters(), pillars: ["Sport"] });
+  assert.ok(out.length >= 8 && out.every((c) => c.pillar === "Sport"));
+});
+
+test("filter by spring term excludes swimming", () => {
+  const out = filterClubs(CLUBS, { ...defaultFilters(), terms: ["spring"] });
+  assert.ok(!out.some((c) => c.id === "swimming"));
+});
+
+test("free only", () => {
+  const out = filterClubs(CLUBS, { ...defaultFilters(), freeOnly: true });
+  assert.deepEqual(out.map((c) => c.id), ["french-singing-y2"]);
+});
+
+test("search is case-insensitive on name", () => {
+  const out = filterClubs(CLUBS, { ...defaultFilters(), query: "ROBOT" });
+  assert.deepEqual(out.map((c) => c.id), ["robotics-y12"]);
 });
