@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>St Cat's Y1 & Y2 Clubs Planner 2026–27</title>
+<meta name="description" content="Unofficial parent helper: browse, compare and plan St Catherine's Lower School Year 1 & 2 co-curricular clubs.">
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+<div class="disclaimer">Unofficial parent helper — always confirm details and sign up on <strong>SchoolsBuddy</strong>. Sign-ups close <strong>Sun 21 June</strong>.</div>
+
+<header>
+  <h1>St Catherine's — Year 1 &amp; 2 Clubs 2026–27</h1>
+  <p>Browse the clubs, then build each child's plan: clashes, costs and the week at a glance.</p>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button id="tab-browse" class="tab active" role="tab" aria-selected="true">Browse clubs</button>
+  <button id="tab-kids" class="tab" role="tab" aria-selected="false">My children <span id="kid-count"></span></button>
+</nav>
+
+<main>
+  <section id="view-browse" role="tabpanel">
+    <div class="controls">
+      <input id="search" type="search" placeholder="Search clubs…" aria-label="Search clubs">
+      <div class="chip-row" id="year-chips">
+        <label class="chip"><input type="checkbox" value="1" checked> Year 1</label>
+        <label class="chip"><input type="checkbox" value="2" checked> Year 2</label>
+      </div>
+      <div class="chip-row" id="pillar-chips">
+        <label class="chip"><input type="checkbox" value="Arts"> Arts</label>
+        <label class="chip"><input type="checkbox" value="Design"> Design</label>
+        <label class="chip"><input type="checkbox" value="Intellectual"> Intellectual</label>
+        <label class="chip"><input type="checkbox" value="Leadership"> Leadership</label>
+        <label class="chip"><input type="checkbox" value="Sport"> Sport</label>
+      </div>
+      <div class="chip-row" id="term-chips">
+        <label class="chip"><input type="checkbox" value="autumn"> Autumn</label>
+        <label class="chip"><input type="checkbox" value="spring"> Spring</label>
+        <label class="chip"><input type="checkbox" value="summer"> Summer</label>
+        <label class="chip"><input type="checkbox" id="free-only"> Free only</label>
+      </div>
+      <div class="sort-row">
+        <label for="sort">Sort:</label>
+        <select id="sort">
+          <option value="name">Name</option>
+          <option value="pillar">Pillar</option>
+          <option value="cost">Cost (low → high)</option>
+          <option value="day">Day of week</option>
+        </select>
+        <span class="count" id="count"></span>
+      </div>
+    </div>
+    <div id="club-list" class="club-list"></div>
+  </section>
+
+  <section id="view-kids" role="tabpanel" hidden>
+    <form id="add-child" class="add-child">
+      <input id="child-name" type="text" placeholder="Child's name" maxlength="30" required>
+      <select id="child-year" aria-label="Year group">
+        <option value="1">Year 1</option>
+        <option value="2">Year 2</option>
+      </select>
+      <button type="submit">Add child</button>
+    </form>
+    <p id="storage-warning" class="warn" hidden>Can't save on this device (private browsing?) — your plan will be lost on reload.</p>
+    <div id="children-list"></div>
+  </section>
+</main>
+
+<footer>
+  <section>
+    <h2>Key dates</h2>
+    <ul id="key-dates"></ul>
+  </section>
+  <section>
+    <h2>Good to know</h2>
+    <ul id="good-to-know"></ul>
+  </section>
+  <section>
+    <h2>No clubs on</h2>
+    <ul id="no-club-dates"></ul>
+  </section>
+  <section class="privacy">
+    <p>Your children's names and picks are saved only in this browser. Nothing is sent anywhere.</p>
+    <button id="clear-data" type="button">Clear my data</button>
+    <p class="credit">Unofficial. Data transcribed from the 2026–27 Co-Curricular Programme Booklet.</p>
+  </section>
+</footer>
+
+<script type="module" src="assets/app.js"></script>
+</body>
+</html>
