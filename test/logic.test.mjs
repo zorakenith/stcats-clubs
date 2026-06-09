@@ -5,6 +5,7 @@ import { clubClash, findClashes } from "../assets/logic.js";
 import { costSummary } from "../assets/logic.js";
 import { filterClubs, defaultFilters } from "../assets/logic.js";
 import { sortClubs } from "../assets/logic.js";
+import { loadState, saveState, emptyState, STORAGE_KEY } from "../assets/logic.js";
 import { CLUBS } from "../assets/clubs.js";
 
 test("toMinutes parses HH:MM", () => {
@@ -153,4 +154,49 @@ test("sort by name is alphabetical and does not mutate input", () => {
   const out = sortClubs(CLUBS, "name");
   assert.ok(out[0].name.localeCompare(out[1].name) <= 0);
   assert.equal(CLUBS.map((c) => c.id).join(","), before);
+});
+
+function fakeStorage(initial = {}) {
+  const m = new Map(Object.entries(initial));
+  return {
+    getItem: (k) => (m.has(k) ? m.get(k) : null),
+    setItem: (k, v) => m.set(k, String(v)),
+    removeItem: (k) => m.delete(k),
+  };
+}
+
+test("loadState: empty storage gives empty state", () => {
+  assert.deepEqual(loadState(fakeStorage(), new Set()), emptyState());
+});
+
+test("save then load round-trips", () => {
+  const s = fakeStorage();
+  const state = {
+    version: 1,
+    children: [{ id: "c1", name: "Sofia", year: "1", picks: ["cooking-y1"] }],
+  };
+  saveState(s, state);
+  assert.deepEqual(loadState(s, new Set(["cooking-y1"])), state);
+});
+
+test("loadState: corrupt JSON resets to empty state", () => {
+  const s = fakeStorage({ [STORAGE_KEY]: "{not json" });
+  assert.deepEqual(loadState(s, new Set()), emptyState());
+});
+
+test("loadState: unknown club ids are pruned", () => {
+  const s = fakeStorage();
+  saveState(s, {
+    version: 1,
+    children: [{ id: "c1", name: "Leo", year: "2", picks: ["gone-club", "art-y12"] }],
+  });
+  const out = loadState(s, new Set(["art-y12"]));
+  assert.deepEqual(out.children[0].picks, ["art-y12"]);
+});
+
+test("loadState: malformed children entries are dropped", () => {
+  const s = fakeStorage({
+    [STORAGE_KEY]: JSON.stringify({ version: 1, children: [{ bogus: true }, null] }),
+  });
+  assert.deepEqual(loadState(s, new Set()).children, []);
 });

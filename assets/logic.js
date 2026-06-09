@@ -74,3 +74,42 @@ export function sortClubs(clubs, key) {
   }[key] ?? ((a, b) => a.name.localeCompare(b.name));
   return copy.sort(cmp);
 }
+
+export const STORAGE_KEY = "stcats-clubs-v1";
+
+export function emptyState() {
+  return { version: 1, children: [] };
+}
+
+export function loadState(storage, validClubIds) {
+  let raw;
+  try {
+    raw = JSON.parse(storage.getItem(STORAGE_KEY) ?? "null");
+  } catch {
+    return emptyState();
+  }
+  if (!raw || typeof raw !== "object" || !Array.isArray(raw.children)) return emptyState();
+  // version 1 is current; future migrations branch on raw.version here.
+  const children = raw.children
+    .filter(
+      (ch) =>
+        ch && typeof ch.id === "string" && typeof ch.name === "string" &&
+        ["1", "2"].includes(ch.year) && Array.isArray(ch.picks)
+    )
+    .map((ch) => ({
+      id: ch.id,
+      name: ch.name,
+      year: ch.year,
+      picks: ch.picks.filter((p) => validClubIds.has(p)),
+    }));
+  return { version: 1, children };
+}
+
+export function saveState(storage, state) {
+  try {
+    storage.setItem(STORAGE_KEY, JSON.stringify(state));
+    return true;
+  } catch {
+    return false; // private mode / quota — app keeps working in-memory
+  }
+}
