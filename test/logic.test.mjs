@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { toMinutes, sessionsOverlap } from "../assets/logic.js";
+import { clubClash, findClashes } from "../assets/logic.js";
 
 test("toMinutes parses HH:MM", () => {
   assert.equal(toMinutes("15:40"), 940);
@@ -29,4 +30,47 @@ test("sessionsOverlap: identical Saturday slots overlap", () => {
   const a = { day: "Sat", start: "10:00", end: "11:00" };
   const b = { day: "Sat", start: "10:00", end: "11:00" };
   assert.equal(sessionsOverlap(a, b), true);
+});
+
+const fixed = (id, sessions) => ({ id, name: id, sessions, sessionRule: "all" });
+
+test("clubClash: two fixed Monday 15:40 clubs clash definitely", () => {
+  const a = fixed("rugby-y1", [{ day: "Mon", start: "15:40", end: "16:40" }]);
+  const b = fixed("greek-myth", [{ day: "Mon", start: "15:40", end: "16:40" }]);
+  assert.deepEqual(clubClash(a, b), { day: "Mon", possible: false });
+});
+
+test("clubClash: flexible never clashes", () => {
+  const a = { id: "swimming", name: "Swimming", sessions: [], sessionRule: "flexible" };
+  const b = fixed("rugby", [{ day: "Mon", start: "15:40", end: "16:40" }]);
+  assert.equal(clubClash(a, b), null);
+});
+
+test("clubClash: choose-rule overlap is a possible clash", () => {
+  const football = {
+    id: "football", name: "Football", sessionRule: "choose",
+    sessions: [
+      { day: "Wed", start: "15:40", end: "16:40" },
+      { day: "Sat", start: "10:00", end: "11:00" },
+    ],
+  };
+  const art = fixed("art", [{ day: "Wed", start: "15:40", end: "16:40" }]);
+  assert.deepEqual(clubClash(football, art), { day: "Wed", possible: true });
+});
+
+test("clubClash: no shared day, no clash", () => {
+  const a = fixed("a", [{ day: "Mon", start: "15:40", end: "16:40" }]);
+  const b = fixed("b", [{ day: "Tue", start: "15:40", end: "16:40" }]);
+  assert.equal(clubClash(a, b), null);
+});
+
+test("findClashes: returns every clashing pair once", () => {
+  const a = fixed("a", [{ day: "Mon", start: "15:40", end: "16:40" }]);
+  const b = fixed("b", [{ day: "Mon", start: "15:40", end: "16:40" }]);
+  const c = fixed("c", [{ day: "Fri", start: "15:40", end: "16:40" }]);
+  const out = findClashes([a, b, c]);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].a.id, "a");
+  assert.equal(out[0].b.id, "b");
+  assert.equal(out[0].day, "Mon");
 });
