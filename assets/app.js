@@ -220,7 +220,8 @@ function renderFooter() {
 
 // ---------- children view ----------
 function weeklyStrip(picked, clashes) {
-  const clashIds = new Set(clashes.flatMap((x) => [x.a.id, x.b.id]));
+  const definiteIds = new Set(
+    clashes.filter((x) => !x.possible).flatMap((x) => [x.a.id, x.b.id]));
   const possibleIds = new Set(
     clashes.filter((x) => x.possible).flatMap((x) => [x.a.id, x.b.id]));
   const fixed = picked.filter((c) => c.sessionRule !== "flexible");
@@ -230,9 +231,9 @@ function weeklyStrip(picked, clashes) {
       .flatMap((c) => c.sessions.filter((s) => s.day === day).map((s) => ({ c, s })))
       .sort((a, b) => a.s.start.localeCompare(b.s.start))
       .map(({ c, s }) => {
-        const cls = clashIds.has(c.id)
-          ? (possibleIds.has(c.id) ? "slot maybe" : "slot clash")
-          : "slot";
+        const cls = definiteIds.has(c.id)
+          ? "slot clash"
+          : possibleIds.has(c.id) ? "slot maybe" : "slot";
         return `<div class="${cls}" title="${esc(c.name)} ${s.start}–${s.end}">
           ${esc(s.start)} ${esc(c.name)}</div>`;
       })
@@ -242,7 +243,8 @@ function weeklyStrip(picked, clashes) {
   const flexNote = flex.length
     ? `<p class="flex-note">Flexible day (arrange directly): ${flex.map((c) => esc(c.name)).join(", ")}</p>`
     : "";
-  return `<div class="week">${cols}</div>${flexNote}`;
+  const grid = fixed.length ? `<div class="week">${cols}</div>` : "";
+  return `${grid}${flexNote}`;
 }
 
 function childCard(child) {
@@ -275,7 +277,7 @@ function childCard(child) {
         <button class="remove" data-act="remove-child" data-child="${child.id}">remove child</button>
       </h3>
       ${rows}${clashBanners}${total}
-      ${picked.some((c) => c.sessionRule !== "flexible") || picked.length ? weeklyStrip(picked, clashes) : ""}
+      ${picked.length ? weeklyStrip(picked, clashes) : ""}
     </div>`;
 }
 
