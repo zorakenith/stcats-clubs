@@ -7,14 +7,30 @@ import {
 // ---------- state ----------
 const VALID_IDS = new Set(CLUBS.map((c) => c.id));
 const CLUB_BY_ID = Object.fromEntries(CLUBS.map((c) => [c.id, c]));
-const storage = window.localStorage;
+let storagePersistent = true;
+function safeStorage() {
+  try {
+    const s = window.localStorage;
+    s.getItem(STORAGE_KEY); // access can throw under strict privacy settings
+    return s;
+  } catch {
+    storagePersistent = false;
+    const m = new Map();
+    return {
+      getItem: (k) => (m.has(k) ? m.get(k) : null),
+      setItem: (k, v) => m.set(k, String(v)),
+      removeItem: (k) => m.delete(k),
+    };
+  }
+}
+const storage = safeStorage();
 let state = loadState(storage, VALID_IDS);
 let filters = defaultFilters();
 let sortKey = "name";
 const expanded = new Set(); // club ids with open details
 
 function persist() {
-  const ok = saveState(storage, state);
+  const ok = saveState(storage, state) && storagePersistent;
   document.getElementById("storage-warning").hidden = ok;
 }
 

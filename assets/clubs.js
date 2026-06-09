@@ -202,7 +202,7 @@ export const CLUBS = [
     notes: "PE kit & trainers. Personal match kit purchasable.",
   },
   {
-    id: "football-boys-y1", name: "Football (Boys)", pillar: "Sport",
+    id: "football-boys-y1", name: "Football", pillar: "Sport",
     years: ["1"], variant: "Boys",
     sessions: [
       { day: "Wed", start: "15:40", end: "16:40" },
@@ -217,7 +217,7 @@ export const CLUBS = [
     notes: "Pick 1 or 2 days; €355 per day per week (both = €710). Football kit, shin pads, Astro Turf boots (moulded soles, no studs). Saturday needs own transport.",
   },
   {
-    id: "football-boys-y2", name: "Football (Boys)", pillar: "Sport",
+    id: "football-boys-y2", name: "Football", pillar: "Sport",
     years: ["2"], variant: "Boys",
     sessions: [
       { day: "Thu", start: "15:40", end: "16:40" },
@@ -232,7 +232,7 @@ export const CLUBS = [
     notes: "Pick 1 or 2 days; €355 per day per week (both = €710). Football kit, shin pads, Astro Turf boots (moulded soles, no studs). Saturday needs own transport.",
   },
   {
-    id: "football-girls-y12", name: "Football (Girls)", pillar: "Sport",
+    id: "football-girls-y12", name: "Football", pillar: "Sport",
     years: ["1", "2"], variant: "Girls",
     sessions: [
       { day: "Thu", start: "15:40", end: "16:40" },
@@ -329,7 +329,7 @@ export const GLOBAL_INFO = {
     "Final summer week: 22–25 Jun",
   ],
   ranking: "On SchoolsBuddy use '1' for your top priority per time slot; you can submit up to five preferences per slot. Places are allocated randomly by preference AFTER the window closes — no need to rush.",
-  priceNote: "SchoolsBuddy shows the price 'per term/session' — this is wrong; prices are for the whole year (or the club's full duration).",
+  priceNote: "SchoolsBuddy displays prices as 'per term/session' — misleading: prices are actually for the whole year (or the club's full duration).",
   medicalId: "Any sports club requires an up-to-date Sports Medical ID signed by a cardiologist — without it the child cannot participate.",
   lateBus: "Late bus departs school at 17:00 daily (hub model; separate registration after allocation). Clubs ending 17:10 finish AFTER it.",
   safeAfterSchool: "Safe After School runs 15:30–17:00 from 14 Sept — usable while waiting for a sibling's club or a 16:40 start.",
