@@ -66,6 +66,7 @@
       <button type="submit">Add child</button>
     </form>
     <p id="storage-warning" class="warn" hidden>Can't save on this device (private browsing?) — your plan will be lost on reload.</p>
+    <p class="storage-note">☁️ <strong>Nothing is saved in the cloud.</strong> Children and picks live only in this browser, on this device. They normally stay until you clear browsing data — but Safari &amp; iPhone delete them after about <strong>7 days</strong> without a visit, and private/incognito windows forget them when closed.</p>
     <div id="children-list"></div>
   </section>
 </main>
@@ -84,11 +85,13 @@
     <ul id="no-club-dates"></ul>
   </section>
   <section class="privacy">
-    <p>Your children's names and picks are saved only in this browser. Nothing is sent anywhere.</p>
+    <p>Your children's names and picks are saved only in this browser's local storage — nothing is sent to any server or cloud. They persist until you clear browsing data; Safari/iOS may delete them after ~7 days without a visit.</p>
     <button id="clear-data" type="button">Clear my data</button>
     <p class="credit">Unofficial. Data transcribed from the 2026–27 Co-Curricular Programme Booklet.</p>
   </section>
 </footer>
+
+<div id="toasts" aria-live="polite"></div>
 
 <script type="module" src="assets/app.js"></script>
 </body>

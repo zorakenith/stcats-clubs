@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { toMinutes, sessionsOverlap } from "../assets/logic.js";
+import { toMinutes, sessionsOverlap, effectiveSessions, newPick } from "../assets/logic.js";
 import { clubClash, findClashes } from "../assets/logic.js";
-import { costSummary } from "../assets/logic.js";
+import { costSummary, pickCost, termNote } from "../assets/logic.js";
 import { filterClubs, defaultFilters } from "../assets/logic.js";
 import { sortClubs } from "../assets/logic.js";
 import { loadState, saveState, emptyState, STORAGE_KEY } from "../assets/logic.js";
@@ -69,11 +69,49 @@ test("clubClash: no shared day, no clash", () => {
   assert.equal(clubClash(a, b), null);
 });
 
+const entry = (club, pick) => ({ club, pick: pick ?? newPick(club.id) });
+
+test("clubClash: choose club resolved onto a non-overlapping day → no clash", () => {
+  const football = {
+    id: "football", name: "Football", sessionRule: "choose",
+    sessions: [
+      { day: "Wed", start: "15:40", end: "16:40" },
+      { day: "Sat", start: "10:00", end: "11:00" },
+    ],
+  };
+  const art = fixed("art", [{ day: "Wed", start: "15:40", end: "16:40" }]);
+  const satPick = { ...newPick("football"), days: ["Sat"] };
+  assert.equal(clubClash(football, art, satPick, newPick("art")), null);
+});
+
+test("clubClash: choose club resolved onto the overlapping day → definite clash", () => {
+  const football = {
+    id: "football", name: "Football", sessionRule: "choose",
+    sessions: [
+      { day: "Wed", start: "15:40", end: "16:40" },
+      { day: "Sat", start: "10:00", end: "11:00" },
+    ],
+  };
+  const art = fixed("art", [{ day: "Wed", start: "15:40", end: "16:40" }]);
+  const wedPick = { ...newPick("football"), days: ["Wed"] };
+  assert.deepEqual(clubClash(football, art, wedPick, newPick("art")), { day: "Wed", possible: false });
+});
+
+test("effectiveSessions: choose with decided days filters; undecided keeps all", () => {
+  const club = {
+    id: "x", sessionRule: "choose",
+    sessions: [{ day: "Fri", start: "15:40", end: "16:40" }, { day: "Sat", start: "09:30", end: "10:30" }],
+  };
+  assert.equal(effectiveSessions(club, newPick("x")).length, 2);
+  const out = effectiveSessions(club, { ...newPick("x"), days: ["Sat"] });
+  assert.deepEqual(out.map((s) => s.day), ["Sat"]);
+});
+
 test("findClashes: returns every clashing pair once", () => {
   const a = fixed("a", [{ day: "Mon", start: "15:40", end: "16:40" }]);
   const b = fixed("b", [{ day: "Mon", start: "15:40", end: "16:40" }]);
   const c = fixed("c", [{ day: "Fri", start: "15:40", end: "16:40" }]);
-  const out = findClashes([a, b, c]);
+  const out = findClashes([entry(a), entry(b), entry(c)]);
   assert.equal(out.length, 1);
   assert.equal(out[0].a.id, "a");
   assert.equal(out[0].b.id, "b");
@@ -81,26 +119,68 @@ test("findClashes: returns every clashing pair once", () => {
 });
 
 test("costSummary: plain clubs sum exactly", () => {
-  const picks = [
-    { cost: { from: 350, perDay: false }, sessionRule: "all" },
-    { cost: { from: 320, perDay: false }, sessionRule: "all" },
+  const picked = [
+    entry({ id: "p", name: "P", cost: { from: 350, perDay: false }, sessionRule: "all" }),
+    entry({ id: "q", name: "Q", cost: { from: 320, perDay: false }, sessionRule: "all" }),
   ];
-  assert.deepEqual(costSummary(picks), { from: 670, approx: false });
+  assert.deepEqual(costSummary(picked), { total: 670, approx: false, medianClubs: [] });
 });
 
-test("costSummary: perDay or range or choose makes it approximate", () => {
-  const picks = [
-    { cost: { from: 355, perDay: true }, sessionRule: "choose" },
-    { cost: { from: 350, perDay: false }, sessionRule: "all" },
+test("costSummary: undecided per-day choose club is approximate at single-day price", () => {
+  const picked = [
+    entry({ id: "f", name: "F", cost: { from: 355, perDay: true }, sessionRule: "choose" }),
+    entry({ id: "a", name: "A", cost: { from: 350, perDay: false }, sessionRule: "all" }),
   ];
-  assert.deepEqual(costSummary(picks), { from: 705, approx: true });
-  const range = [{ cost: { from: 690, to: 1350, perDay: false }, sessionRule: "flexible" }];
-  assert.equal(costSummary(range).approx, true);
+  assert.deepEqual(costSummary(picked), { total: 705, approx: true, medianClubs: [] });
+});
+
+test("pickCost: per-day club with two chosen days doubles and becomes exact", () => {
+  const club = { id: "b", name: "Ballet", cost: { from: 200, perDay: true }, sessionRule: "choose" };
+  const both = pickCost(club, { ...newPick("b"), days: ["Fri", "Sat"] });
+  assert.deepEqual(both, { amount: 400, exact: true, medianUsed: false });
+  const one = pickCost(club, { ...newPick("b"), days: ["Sat"] });
+  assert.deepEqual(one, { amount: 200, exact: true, medianUsed: false });
+});
+
+const tennisLike = {
+  id: "tennis", name: "Tennis", sessionRule: "flexible",
+  cost: {
+    from: 390, to: 1280, perDay: false,
+    options: [
+      { key: "group4-6", label: "Group of 4–6", amount: 390 },
+      { key: "group3", label: "Group of 3", amount: 528 },
+      { key: "group2", label: "Group of 2", amount: 768 },
+      { key: "private", label: "Private", amount: 1280 },
+    ],
+  },
+};
+
+test("pickCost: option clubs use the median when undecided (and say so)", () => {
+  // median of 390/528/768/1280 = (528+768)/2 = 648
+  assert.deepEqual(pickCost(tennisLike, newPick("tennis")),
+    { amount: 648, exact: false, medianUsed: true });
+});
+
+test("pickCost: chosen option is exact", () => {
+  const pick = { ...newPick("tennis"), option: "group3" };
+  assert.deepEqual(pickCost(tennisLike, pick), { amount: 528, exact: true, medianUsed: false });
+});
+
+test("costSummary: undecided option club is noted as median in the total", () => {
+  const out = costSummary([entry(tennisLike)]);
+  assert.deepEqual(out, { total: 648, approx: true, medianClubs: ["Tennis"] });
 });
 
 test("costSummary: free clubs add zero", () => {
-  const picks = [{ cost: { from: 0, perDay: false }, sessionRule: "all" }];
-  assert.deepEqual(costSummary(picks), { from: 0, approx: false });
+  const picked = [entry({ id: "z", name: "Z", cost: { from: 0, perDay: false }, sessionRule: "all" })];
+  assert.deepEqual(costSummary(picked), { total: 0, approx: false, medianClubs: [] });
+});
+
+test("termNote: all-terms clubs show nothing, partial-terms clubs are named", () => {
+  assert.equal(termNote({ terms: { autumn: true, spring: true, summer: true } }), "");
+  assert.equal(termNote({ terms: { autumn: true, spring: false, summer: true } }), "Autumn & Summer only");
+  const swimming = CLUBS.find((c) => c.id === "swimming");
+  assert.equal(termNote(swimming), "Autumn & Summer only");
 });
 
 test("defaultFilters matches all 23 clubs", () => {
@@ -174,11 +254,49 @@ test("loadState: empty storage gives empty state", () => {
 test("save then load round-trips", () => {
   const s = fakeStorage();
   const state = {
-    version: 1,
-    children: [{ id: "c1", name: "Sofia", year: "1", picks: ["cooking-y1"] }],
+    version: 2,
+    children: [{
+      id: "c1", name: "Sofia", year: "1",
+      picks: [{ id: "cooking-y1", days: [], option: null }],
+    }],
   };
   saveState(s, state);
   assert.deepEqual(loadState(s, new Set(["cooking-y1"])), state);
+});
+
+test("loadState: migrates version-1 string picks to pick objects", () => {
+  const s = fakeStorage({
+    [STORAGE_KEY]: JSON.stringify({
+      version: 1,
+      children: [{ id: "c1", name: "Sofia", year: "1", picks: ["cooking-y1", "swimming"] }],
+    }),
+  });
+  const out = loadState(s, new Set(["cooking-y1", "swimming"]));
+  assert.equal(out.version, 2);
+  assert.deepEqual(out.children[0].picks, [
+    { id: "cooking-y1", days: [], option: null },
+    { id: "swimming", days: [], option: null },
+  ]);
+});
+
+test("loadState: keeps chosen days/option, prunes invalid days and option types", () => {
+  const s = fakeStorage({
+    [STORAGE_KEY]: JSON.stringify({
+      version: 2,
+      children: [{
+        id: "c1", name: "Leo", year: "2",
+        picks: [
+          { id: "swimming", days: ["Tue", "Funday", "Tue"], option: "both" },
+          { id: "ballet-y2", days: "Sat", option: 7 },
+        ],
+      }],
+    }),
+  });
+  const out = loadState(s, new Set(["swimming", "ballet-y2"]));
+  assert.deepEqual(out.children[0].picks, [
+    { id: "swimming", days: ["Tue"], option: "both" },
+    { id: "ballet-y2", days: [], option: null },
+  ]);
 });
 
 test("loadState: corrupt JSON resets to empty state", () => {
@@ -193,7 +311,7 @@ test("loadState: unknown club ids are pruned", () => {
     children: [{ id: "c1", name: "Leo", year: "2", picks: ["gone-club", "art-y12"] }],
   });
   const out = loadState(s, new Set(["art-y12"]));
-  assert.deepEqual(out.children[0].picks, ["art-y12"]);
+  assert.deepEqual(out.children[0].picks, [{ id: "art-y12", days: [], option: null }]);
 });
 
 test("loadState: malformed children entries are dropped", () => {
@@ -210,18 +328,18 @@ test("loadState: duplicate picks are deduped", () => {
     children: [{ id: "c1", name: "Ann", year: "1", picks: ["art-y12", "art-y12"] }],
   });
   const out = loadState(s, new Set(["art-y12"]));
-  assert.deepEqual(out.children[0].picks, ["art-y12"]);
+  assert.deepEqual(out.children[0].picks, [{ id: "art-y12", days: [], option: null }]);
 });
 
-test("loadState: unexpected version still loads validated children as v1", () => {
+test("loadState: unexpected version still loads validated children as v2", () => {
   const s = fakeStorage({
     [STORAGE_KEY]: JSON.stringify({
-      version: 2,
+      version: 9,
       children: [{ id: "c1", name: "Ann", year: "1", picks: ["art-y12"] }],
     }),
   });
   const out = loadState(s, new Set(["art-y12"]));
-  assert.equal(out.version, 1);
+  assert.equal(out.version, 2);
   assert.equal(out.children.length, 1);
 });
 

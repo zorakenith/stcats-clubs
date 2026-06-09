@@ -2,6 +2,12 @@
 
 export const DAY_ORDER = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
+// A pick is { id, days, option }:
+// - days: chosen weekday(s) — the arranged day for "flexible" clubs, or the
+//   chosen subset of session days for "choose" clubs. Empty = not decided yet.
+// - option: key of a cost.options entry, or null if not decided yet.
+export const newPick = (id) => ({ id, days: [], option: null });
+
 export function toMinutes(t) {
   const [h, m] = t.split(":").map(Number);
   return h * 60 + m;
@@ -12,40 +18,87 @@ export function sessionsOverlap(a, b) {
   return toMinutes(a.start) < toMinutes(b.end) && toMinutes(b.start) < toMinutes(a.end);
 }
 
+// Sessions the child would actually attend: for "choose" clubs with decided
+// days only those days' sessions, otherwise every listed session.
+export function effectiveSessions(club, pick = newPick(club.id)) {
+  if (club.sessionRule === "choose" && pick.days.length) {
+    return club.sessions.filter((s) => pick.days.includes(s.day));
+  }
+  return club.sessions;
+}
+
 // Returns only the FIRST overlapping day for a pair; not exhaustive.
-// UI code needing per-session collisions should use sessionsOverlap directly.
-export function clubClash(a, b) {
+// A clash is only "possible" while a "choose" club's days are undecided.
+export function clubClash(a, b, pa = newPick(a.id), pb = newPick(b.id)) {
   if (a.sessionRule === "flexible" || b.sessionRule === "flexible") return null;
-  for (const sa of a.sessions) {
-    for (const sb of b.sessions) {
-      if (sessionsOverlap(sa, sb)) {
-        const possible = a.sessionRule === "choose" || b.sessionRule === "choose";
-        return { day: sa.day, possible };
-      }
+  const undecided =
+    (a.sessionRule === "choose" && !pa.days.length) ||
+    (b.sessionRule === "choose" && !pb.days.length);
+  for (const sa of effectiveSessions(a, pa)) {
+    for (const sb of effectiveSessions(b, pb)) {
+      if (sessionsOverlap(sa, sb)) return { day: sa.day, possible: undecided };
     }
   }
   return null;
 }
 
-export function findClashes(clubs) {
+export function findClashes(picked) {
+  // picked: [{ club, pick }]
   const out = [];
-  for (let i = 0; i < clubs.length; i++) {
-    for (let j = i + 1; j < clubs.length; j++) {
-      const hit = clubClash(clubs[i], clubs[j]);
-      if (hit) out.push({ a: clubs[i], b: clubs[j], ...hit });
+  for (let i = 0; i < picked.length; i++) {
+    for (let j = i + 1; j < picked.length; j++) {
+      const hit = clubClash(picked[i].club, picked[j].club, picked[i].pick, picked[j].pick);
+      if (hit) out.push({ a: picked[i].club, b: picked[j].club, ...hit });
     }
   }
   return out;
 }
 
-export function costSummary(picks) {
-  let from = 0;
-  let approx = false;
-  for (const c of picks) {
-    from += c.cost.from;
-    if (c.cost.perDay || c.cost.to != null || c.sessionRule === "choose") approx = true;
+function median(nums) {
+  const s = [...nums].sort((x, y) => x - y);
+  const mid = s.length >> 1;
+  return s.length % 2 ? s[mid] : Math.round((s[mid - 1] + s[mid]) / 2);
+}
+
+// Annual cost of one pick. exact:false means the real price still depends on
+// a choice not yet made; medianUsed:true means amount is a median estimate
+// across the club's price options.
+export function pickCost(club, pick = newPick(club.id)) {
+  const opts = club.cost.options;
+  if (opts && opts.length) {
+    const chosen = opts.find((o) => o.key === pick.option);
+    if (chosen) return { amount: chosen.amount, exact: true, medianUsed: false };
+    return { amount: median(opts.map((o) => o.amount)), exact: false, medianUsed: true };
   }
-  return { from, approx };
+  if (club.cost.perDay && club.sessionRule === "choose") {
+    if (pick.days.length) {
+      return { amount: club.cost.from * pick.days.length, exact: true, medianUsed: false };
+    }
+    return { amount: club.cost.from, exact: false, medianUsed: false };
+  }
+  return { amount: club.cost.from, exact: true, medianUsed: false };
+}
+
+export function costSummary(picked) {
+  // picked: [{ club, pick }]
+  let total = 0;
+  let approx = false;
+  const medianClubs = [];
+  for (const { club, pick } of picked) {
+    const { amount, exact, medianUsed } = pickCost(club, pick);
+    total += amount;
+    if (!exact) approx = true;
+    if (medianUsed) medianClubs.push(club.name);
+  }
+  return { total, approx, medianClubs };
+}
+
+const TERM_LABELS = [["autumn", "Autumn"], ["spring", "Spring"], ["summer", "Summer"]];
+
+// "" when a club runs all three terms, otherwise e.g. "Autumn & Summer only".
+export function termNote(club) {
+  const runs = TERM_LABELS.filter(([k]) => club.terms[k]).map(([, label]) => label);
+  return runs.length === TERM_LABELS.length ? "" : `${runs.join(" & ")} only`;
 }
 
 export function defaultFilters() {
@@ -80,7 +133,19 @@ export function sortClubs(clubs, key) {
 export const STORAGE_KEY = "stcats-clubs-v1";
 
 export function emptyState() {
-  return { version: 1, children: [] };
+  return { version: 2, children: [] };
+}
+
+// Version 1 stored picks as bare club-id strings; version 2 as pick objects.
+function normalizePick(raw, validClubIds) {
+  const p = typeof raw === "string" ? { id: raw } : raw;
+  if (!p || typeof p !== "object" || typeof p.id !== "string" || !validClubIds.has(p.id)) {
+    return null;
+  }
+  const days = Array.isArray(p.days)
+    ? [...new Set(p.days.filter((d) => DAY_ORDER.includes(d)))]
+    : [];
+  return { id: p.id, days, option: typeof p.option === "string" ? p.option : null };
 }
 
 export function loadState(storage, validClubIds) {
@@ -91,20 +156,25 @@ export function loadState(storage, validClubIds) {
     return emptyState();
   }
   if (!raw || typeof raw !== "object" || !Array.isArray(raw.children)) return emptyState();
-  // version 1 is current; future migrations branch on raw.version here.
   const children = raw.children
     .filter(
       (ch) =>
         ch && typeof ch.id === "string" && typeof ch.name === "string" &&
         ["1", "2"].includes(ch.year) && Array.isArray(ch.picks)
     )
-    .map((ch) => ({
-      id: ch.id,
-      name: ch.name,
-      year: ch.year,
-      picks: [...new Set(ch.picks.filter((p) => validClubIds.has(p)))],
-    }));
-  return { version: 1, children };
+    .map((ch) => {
+      const seen = new Set();
+      const picks = [];
+      for (const rawPick of ch.picks) {
+        const p = normalizePick(rawPick, validClubIds);
+        if (p && !seen.has(p.id)) {
+          seen.add(p.id);
+          picks.push(p);
+        }
+      }
+      return { id: ch.id, name: ch.name, year: ch.year, picks };
+    });
+  return { version: 2, children };
 }
 
 export function saveState(storage, state) {
