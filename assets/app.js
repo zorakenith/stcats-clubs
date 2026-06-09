@@ -66,7 +66,7 @@ function clubCard(club) {
       </div>
       <div class="card-actions">
         <button class="add" data-act="add" data-id="${club.id}">★ Add to…</button>
-        <button data-act="details" data-id="${club.id}">${open ? "▾ Hide" : "▸ Details"}</button>
+        <button data-act="details" data-id="${club.id}" aria-expanded="${open}">${open ? "▾ Hide" : "▸ Details"}</button>
       </div>
       ${details}
     </article>`;
@@ -113,8 +113,8 @@ function showView(which) {
   $("#view-kids").hidden = browse;
   $("#tab-browse").classList.toggle("active", browse);
   $("#tab-kids").classList.toggle("active", !browse);
-  $("#tab-browse").setAttribute("aria-selected", browse);
-  $("#tab-kids").setAttribute("aria-selected", !browse);
+  $("#tab-browse").setAttribute("aria-pressed", browse);
+  $("#tab-kids").setAttribute("aria-pressed", !browse);
 }
 
 // ---------- wiring ----------
@@ -135,7 +135,6 @@ function wire() {
   for (const id of ["year-chips", "pillar-chips", "term-chips"]) {
     document.getElementById(id).addEventListener("change", () => {
       filters.years = readChips("year-chips");
-      if (filters.years.length === 0) filters.years = ["1", "2"]; // never empty
       filters.pillars = readChips("pillar-chips");
       filters.terms = readChips("term-chips").filter((t) =>
         ["autumn", "spring", "summer"].includes(t));
@@ -152,8 +151,10 @@ function wire() {
     const btn = e.target.closest("button[data-act]");
     if (!btn) return;
     if (btn.dataset.act === "details") {
-      expanded.has(btn.dataset.id) ? expanded.delete(btn.dataset.id) : expanded.add(btn.dataset.id);
+      const id = btn.dataset.id;
+      if (expanded.has(id)) { expanded.delete(id); } else { expanded.add(id); }
       renderBrowse();
+      document.querySelector(`[data-id="${id}"] button[data-act="details"]`)?.focus();
     } else if (btn.dataset.act === "add") {
       pickChildFor(btn.dataset.id);
     }
@@ -199,6 +200,8 @@ function wire() {
 // ---------- footer ----------
 function renderFooter() {
   const d = GLOBAL_INFO.signupDates;
+  $("#close-date").textContent = d.close;
+  // intentionally unescaped: embeds <strong>; all values are code-controlled GLOBAL_INFO strings
   $("#key-dates").innerHTML = [
     `Sign-ups open: <strong>${d.open}</strong>`,
     `Sign-ups close: <strong>${d.close}</strong>`,

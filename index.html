@@ -8,20 +8,20 @@
 <link rel="stylesheet" href="assets/styles.css">
 </head>
 <body>
-<div class="disclaimer">Unofficial parent helper — always confirm details and sign up on <strong>SchoolsBuddy</strong>. Sign-ups close <strong>Sun 21 June</strong>.</div>
+<div class="disclaimer">Unofficial parent helper — always confirm details and sign up on <strong>SchoolsBuddy</strong>. Sign-ups close <strong id="close-date"></strong>.</div>
 
 <header>
   <h1>St Catherine's — Year 1 &amp; 2 Clubs 2026–27</h1>
   <p>Browse the clubs, then build each child's plan: clashes, costs and the week at a glance.</p>
 </header>
 
-<nav class="tabs" role="tablist">
-  <button id="tab-browse" class="tab active" role="tab" aria-selected="true">Browse clubs</button>
-  <button id="tab-kids" class="tab" role="tab" aria-selected="false">My children <span id="kid-count"></span></button>
+<nav class="tabs">
+  <button id="tab-browse" class="tab active" aria-pressed="true">Browse clubs</button>
+  <button id="tab-kids" class="tab" aria-pressed="false">My children <span id="kid-count"></span></button>
 </nav>
 
 <main>
-  <section id="view-browse" role="tabpanel">
+  <section id="view-browse">
     <div class="controls">
       <input id="search" type="search" placeholder="Search clubs…" aria-label="Search clubs">
       <div class="chip-row" id="year-chips">
@@ -55,7 +55,7 @@
     <div id="club-list" class="club-list"></div>
   </section>
 
-  <section id="view-kids" role="tabpanel" hidden>
+  <section id="view-kids" hidden>
     <form id="add-child" class="add-child">
       <input id="child-name" type="text" placeholder="Child's name" maxlength="30" required>
       <select id="child-year" aria-label="Year group">

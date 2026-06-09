@@ -42,8 +42,8 @@ header p { font-size: 13px; margin: 0; opacity: .85; }
 .chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .chip {
   display: inline-flex; align-items: center; gap: 5px; font-size: 13px;
-  border: 1px solid var(--line); border-radius: 16px; padding: 5px 11px;
-  background: #fafafa; cursor: pointer; user-select: none;
+  border: 1px solid var(--line); border-radius: 16px; padding: 8px 12px;
+  min-height: 36px; background: #fafafa; cursor: pointer; user-select: none;
 }
 .chip:has(input:checked) { background: var(--navy); color: #fff; border-color: var(--navy); }
 .chip input { margin: 0; accent-color: var(--red); }
