@@ -4,6 +4,7 @@ import { toMinutes, sessionsOverlap } from "../assets/logic.js";
 import { clubClash, findClashes } from "../assets/logic.js";
 import { costSummary } from "../assets/logic.js";
 import { filterClubs, defaultFilters } from "../assets/logic.js";
+import { sortClubs } from "../assets/logic.js";
 import { CLUBS } from "../assets/clubs.js";
 
 test("toMinutes parses HH:MM", () => {
@@ -130,4 +131,26 @@ test("free only", () => {
 test("search is case-insensitive on name", () => {
   const out = filterClubs(CLUBS, { ...defaultFilters(), query: "ROBOT" });
   assert.deepEqual(out.map((c) => c.id), ["robotics-y12"]);
+});
+
+test("sort by cost low to high, free first", () => {
+  const out = sortClubs(CLUBS, "cost");
+  assert.equal(out[0].id, "french-singing-y2");
+  for (let i = 1; i < out.length; i++) {
+    assert.ok(out[i - 1].cost.from <= out[i].cost.from);
+  }
+});
+
+test("sort by day puts Monday clubs before Friday, flexible last", () => {
+  const out = sortClubs(CLUBS, "day");
+  const idx = (id) => out.findIndex((c) => c.id === id);
+  assert.ok(idx("greek-myth-y12") < idx("basketball-y2")); // Mon before Fri
+  assert.ok(idx("swimming") > idx("basketball-y2"));       // flexible last
+});
+
+test("sort by name is alphabetical and does not mutate input", () => {
+  const before = CLUBS.map((c) => c.id).join(",");
+  const out = sortClubs(CLUBS, "name");
+  assert.ok(out[0].name.localeCompare(out[1].name) <= 0);
+  assert.equal(CLUBS.map((c) => c.id).join(","), before);
 });

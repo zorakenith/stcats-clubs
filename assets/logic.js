@@ -61,3 +61,16 @@ export function filterClubs(clubs, f) {
     return true;
   });
 }
+
+export function sortClubs(clubs, key) {
+  const copy = [...clubs];
+  const dayRank = (c) =>
+    c.sessions.length ? DAY_ORDER.indexOf(c.sessions[0].day) : DAY_ORDER.length;
+  const cmp = {
+    name: (a, b) => a.name.localeCompare(b.name),
+    pillar: (a, b) => a.pillar.localeCompare(b.pillar) || a.name.localeCompare(b.name),
+    cost: (a, b) => a.cost.from - b.cost.from || a.name.localeCompare(b.name),
+    day: (a, b) => dayRank(a) - dayRank(b) || a.name.localeCompare(b.name),
+  }[key] ?? ((a, b) => a.name.localeCompare(b.name));
+  return copy.sort(cmp);
+}
