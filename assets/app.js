@@ -1,8 +1,9 @@
 import { CLUBS, GLOBAL_INFO } from "./clubs.js";
 import {
   DAY_ORDER, defaultFilters, filterClubs, sortClubs,
-  findClashes, costSummary, pickCost, effectiveSessions, termNote, newPick,
-  loadState, saveState, emptyState, STORAGE_KEY,
+  findClashes, sessionClashMap, costSummary, pickCost, effectiveSessions,
+  termNote, newPick,
+  loadState, saveState, emptyState, STORAGE_KEY, LEGACY_STORAGE_KEY,
 } from "./logic.js";
 
 // ---------- state ----------
@@ -40,8 +41,44 @@ const $ = (sel) => document.querySelector(sel);
 const esc = (s) =>
   String(s).replace(/[&<>"']/g, (ch) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+const eur = (n) => `€${n.toLocaleString("en")}`;
 const hasPick = (child, clubId) => child.picks.some((p) => p.id === clubId);
 const findChild = (id) => state.children.find((c) => c.id === id);
+const pickedEntries = (child) =>
+  child.picks.map((pick) => ({ club: CLUB_BY_ID[pick.id], pick })).filter((e) => e.club);
+
+// Children eligible for a club, and the subset that hasn't picked it yet.
+function candidatesFor(club) {
+  const eligible = state.children.filter((ch) => club.years.includes(ch.year));
+  return { eligible, candidates: eligible.filter((ch) => !hasPick(ch, club.id)) };
+}
+
+// One <select> body: a placeholder plus esc()-ed value/label option rows.
+function optionsHtml(placeholder, choices, current) {
+  const opts = choices.map((c) =>
+    `<option value="${esc(c.value)}"${current === c.value ? " selected" : ""}>${esc(c.label)}</option>`)
+    .join("");
+  return `<option value="">${esc(placeholder)}</option>${opts}`;
+}
+
+// Browse re-rendering is deferred while the Browse view is hidden; the flag
+// is consumed by showView("browse").
+let browseDirty = false;
+function refreshBrowse() {
+  if ($("#view-browse").hidden) {
+    browseDirty = true;
+  } else {
+    renderBrowse();
+    browseDirty = false;
+  }
+}
+
+// Every state mutation funnels through here: persist + re-render both views.
+function commit() {
+  persist();
+  renderKids();
+  refreshBrowse();
+}
 
 function sessionsLabel(club, pick) {
   if (club.sessionRule === "flexible") {
@@ -63,10 +100,12 @@ const SIGNUP_LABEL = {
 };
 
 // ---------- toasts (no native alert/confirm/prompt anywhere) ----------
-function toast(msg, action) {
+// opts.warn → warning style; opts.sticky → no auto-dismiss (manual ✕ or the
+// action button only).
+function toast(msg, action, opts = {}) {
   const host = $("#toasts");
   const el = document.createElement("div");
-  el.className = "toast";
+  el.className = opts.warn ? "toast warn" : "toast";
   el.innerHTML = `
     <span>${esc(msg)}</span>
     ${action ? `<button class="t-action">${esc(action.label)}</button>` : ""}
@@ -79,25 +118,30 @@ function toast(msg, action) {
     });
   }
   host.append(el);
-  setTimeout(() => el.remove(), 7000);
+  if (!opts.sticky) setTimeout(() => el.remove(), 7000);
 }
 
-// Two-step destructive buttons: first tap arms, second tap (within 4s) fires.
+// Two-step destructive buttons: first tap arms, second tap fires — unless it
+// lands within 600ms of arming (accidental double-click → no-op, stays
+// armed). Auto-disarms after ~5s, restoring the original label/class.
 function armOrFire(btn, armedLabel, fire) {
   if (btn.dataset.armed) {
+    if (Date.now() - Number(btn.dataset.armedAt) < 600) return;
     fire();
     return;
   }
   btn.dataset.armed = "1";
+  btn.dataset.armedAt = String(Date.now());
   btn.dataset.restore = btn.textContent;
   btn.textContent = armedLabel;
   btn.classList.add("armed");
   setTimeout(() => {
     if (!document.contains(btn) || !btn.dataset.armed) return;
     delete btn.dataset.armed;
+    delete btn.dataset.armedAt;
     btn.textContent = btn.dataset.restore;
     btn.classList.remove("armed");
-  }, 4000);
+  }, 5000);
 }
 
 // ---------- browse view ----------
@@ -127,8 +171,7 @@ function clubCard(club) {
     </dl>`;
 
   const inPlanOf = pickedByNames(club.id);
-  const eligible = state.children.filter((ch) => club.years.includes(ch.year));
-  const candidates = eligible.filter((ch) => !hasPick(ch, club.id));
+  const { eligible, candidates } = candidatesFor(club);
   const allAdded = inPlanOf.length > 0 && eligible.length > 0 && candidates.length === 0;
   const addBtn = allAdded
     ? `<span class="added-done">✓ Added</span>`
@@ -171,19 +214,52 @@ function renderBrowse() {
   $("#count").textContent = `${list.length} of ${CLUBS.length} clubs`;
 }
 
+// Wording for a clash the just-added club is involved in (toast is esc()-ed).
+function addClashMsg(child, club, other, hit) {
+  const added = `Added ${club.name} for ${child.name}`;
+  if (hit.severity === "definite") {
+    return `${added} — ⚠ clashes with ${other.name} on ${hit.day}.`;
+  }
+  if (hit.reason === "unknown-time") {
+    const flex = club.sessionRule === "flexible" ? club : other;
+    return `${added} — ⚠ same day (${hit.day}) as ${other.name} — ${flex.name}'s time is arranged individually, check it doesn't overlap.`;
+  }
+  const choose = [club, other].find(
+    (c) => c.sessionRule === "choose") ?? club;
+  return `${added} — ⚠ possible clash with ${other.name} on ${hit.day} — ${choose.name}'s day isn't chosen yet.`;
+}
+
 function addPick(child, club) {
   child.picks.push(newPick(club.id));
   chooserFor = null;
-  persist();
-  renderBrowse();
-  renderKids();
-  toast(`Added ${club.name} for ${child.name}.`, {
+  commit();
+  const viewPlan = {
     label: "View plan",
     fn: () => {
       showView("kids");
       flashChild(child.id);
     },
-  });
+  };
+  const hit = findClashes(pickedEntries(child)).find(
+    (x) => x.a.id === club.id || x.b.id === club.id);
+  if (hit) {
+    const other = hit.a.id === club.id ? hit.b : hit.a;
+    toast(addClashMsg(child, club, other, hit), viewPlan, { warn: true, sticky: true });
+  } else {
+    toast(`Added ${club.name} for ${child.name}.`, viewPlan);
+  }
+}
+
+// Re-render just the affected browse card(s) when the child chooser opens or
+// closes, instead of rebuilding the whole list.
+function setChooser(clubId, focusSel) {
+  const affected = new Set([chooserFor, clubId].filter(Boolean));
+  chooserFor = clubId;
+  for (const id of affected) {
+    const el = document.querySelector(`article[data-id="${id}"]`);
+    if (el) el.outerHTML = clubCard(CLUB_BY_ID[id]);
+  }
+  if (focusSel) document.querySelector(focusSel)?.focus();
 }
 
 function handleAdd(clubId) {
@@ -195,12 +271,11 @@ function handleAdd(clubId) {
     });
     return;
   }
-  const eligible = state.children.filter((ch) => club.years.includes(ch.year));
+  const { eligible, candidates } = candidatesFor(club);
   if (eligible.length === 0) {
     toast(`${club.name} is for Year ${club.years.join(" & ")} only — none of your children match.`);
     return;
   }
-  const candidates = eligible.filter((ch) => !hasPick(ch, clubId));
   if (candidates.length === 0) {
     toast("Already in the plan — manage picks on the My children tab.");
     return;
@@ -209,13 +284,16 @@ function handleAdd(clubId) {
     addPick(candidates[0], club);
     return;
   }
-  chooserFor = clubId;
-  renderBrowse();
+  setChooser(clubId, `article[data-id="${clubId}"] .chooser button`);
 }
 
 // ---------- view switching ----------
 function showView(which) {
   const browse = which === "browse";
+  if (browse && browseDirty) {
+    renderBrowse();
+    browseDirty = false;
+  }
   $("#view-browse").hidden = !browse;
   $("#view-kids").hidden = browse;
   $("#tab-browse").classList.toggle("active", browse);
@@ -277,8 +355,8 @@ function wire() {
       const club = CLUB_BY_ID[btn.dataset.id];
       if (child && club && !hasPick(child, club.id)) addPick(child, club);
     } else if (btn.dataset.act === "chooser-cancel") {
-      chooserFor = null;
-      renderBrowse();
+      const id = btn.closest("article[data-id]")?.dataset.id;
+      setChooser(null, id ? `article[data-id="${id}"] button[data-act="add"]` : null);
     }
   });
 
@@ -293,9 +371,7 @@ function wire() {
       picks: [],
     });
     $("#child-name").value = "";
-    persist();
-    renderKids();
-    renderBrowse();
+    commit();
   });
 
   $("#children-list").addEventListener("click", (e) => {
@@ -306,16 +382,12 @@ function wire() {
     if (btn.dataset.act === "remove-child") {
       armOrFire(btn, "tap again to remove", () => {
         state.children = state.children.filter((c) => c.id !== child.id);
-        persist();
-        renderKids();
-        renderBrowse();
+        commit();
         toast(`Removed ${child.name} and their picks.`);
       });
     } else if (btn.dataset.act === "unpick") {
       child.picks = child.picks.filter((p) => p.id !== btn.dataset.id);
-      persist();
-      renderKids();
-      renderBrowse();
+      commit();
     }
   });
 
@@ -331,8 +403,7 @@ function wire() {
       pick.option = sel.value || null;
     }
     const { act, child: childId, id: clubId } = sel.dataset;
-    persist();
-    renderKids();
+    commit();
     document.querySelector(
       `select[data-act="${act}"][data-child="${childId}"][data-id="${clubId}"]`
     )?.focus();
@@ -340,10 +411,13 @@ function wire() {
 
   $("#clear-data").addEventListener("click", (e) => {
     armOrFire(e.target, "tap again to delete everything", () => {
+      // explicit user wipe: remove the legacy key too, or the old data would
+      // silently resurrect through the migration fallback on next load
       storage.removeItem(STORAGE_KEY);
+      storage.removeItem(LEGACY_STORAGE_KEY);
       state = emptyState();
       renderKids();
-      renderBrowse();
+      refreshBrowse();
       toast("All local data deleted.");
     });
   });
@@ -371,11 +445,13 @@ function renderFooter() {
 }
 
 // ---------- children view ----------
-function weeklyStrip(picked, clashes) {
-  const definiteIds = new Set(
-    clashes.filter((x) => !x.possible).flatMap((x) => [x.a.id, x.b.id]));
-  const possibleIds = new Set(
-    clashes.filter((x) => x.possible).flatMap((x) => [x.a.id, x.b.id]));
+function weeklyStrip(picked) {
+  // per-session clash marks: only the specific colliding days light up
+  const marks = sessionClashMap(picked);
+  const slotClass = (clubId, day) => {
+    const sev = marks.get(`${clubId}|${day}`);
+    return sev === "definite" ? "slot clash" : sev === "possible" ? "slot maybe" : "slot";
+  };
   const fixed = picked.filter((e) => e.club.sessionRule !== "flexible");
   const flex = picked.filter((e) => e.club.sessionRule === "flexible");
   const flexPlaced = flex.filter((e) => e.pick.days.length);
@@ -385,18 +461,14 @@ function weeklyStrip(picked, clashes) {
       .flatMap(({ club, pick }) =>
         effectiveSessions(club, pick).filter((s) => s.day === day).map((s) => ({ c: club, s })))
       .sort((a, b) => a.s.start.localeCompare(b.s.start))
-      .map(({ c, s }) => {
-        const cls = definiteIds.has(c.id)
-          ? "slot clash"
-          : possibleIds.has(c.id) ? "slot maybe" : "slot";
-        return `<div class="${cls}" title="${esc(c.name)} ${s.start}–${s.end}">
-          ${esc(s.start)} ${esc(c.name)}</div>`;
-      })
+      .map(({ c, s }) =>
+        `<div class="${slotClass(c.id, day)}" title="${esc(c.name)} ${s.start}–${s.end}">
+          ${esc(s.start)} ${esc(c.name)}</div>`)
       .join("");
     // flexible clubs with a chosen day go AFTER the fixed slots, no time shown
     const flexSlots = flexPlaced
       .filter((e) => e.pick.days[0] === day)
-      .map((e) => `<div class="slot flex" title="${esc(e.club.name)} — time arranged individually">${esc(e.club.name)}</div>`)
+      .map((e) => `<div class="${slotClass(e.club.id, day)} flex" title="${esc(e.club.name)} — time arranged individually">${esc(e.club.name)}</div>`)
       .join("");
     return `<div class="day"><h4>${day}</h4>${slots}${flexSlots}</div>`;
   }).join("");
@@ -407,85 +479,107 @@ function weeklyStrip(picked, clashes) {
   return `${grid}${flexNote}`;
 }
 
-function pickCostLabel(club, pick) {
-  const { amount, exact, medianUsed } = pickCost(club, pick);
-  const eur = `€${amount.toLocaleString("en")}`;
-  if (medianUsed) return `~${eur} <small>(median)</small>`;
-  if (!exact) return `from ${eur}`;
-  return amount === 0 ? "Free" : `${eur}/yr`;
+function pickCostLabel({ amount, exact }) {
+  if (!exact) return `from ${eur(amount)}/yr`;
+  return amount === 0 ? "Free" : `${eur(amount)}/yr`;
 }
 
 function pickControls(child, club, pick) {
-  const sel = (act, label, optionsHtml) =>
+  const sel = (act, label, body) =>
     `<select data-act="${act}" data-child="${child.id}" data-id="${club.id}"
-      aria-label="${esc(label)} for ${esc(club.name)}">${optionsHtml}</select>`;
+      aria-label="${esc(label)} for ${esc(club.name)}">${body}</select>`;
   const ctrls = [];
   if (club.sessionRule === "flexible") {
-    const opts = DAY_ORDER.map((d) =>
-      `<option value="${d}"${pick.days[0] === d ? " selected" : ""}>${d}</option>`).join("");
-    ctrls.push(sel("set-days", "Arranged day", `<option value="">📅 which day? (once arranged)</option>${opts}`));
+    const choices = (club.flexDays ?? DAY_ORDER).map((d) => ({ value: d, label: d }));
+    ctrls.push(sel("set-days", "Arranged day",
+      optionsHtml("📅 which day? (once arranged)", choices, pick.days[0] ?? "")));
   } else if (club.sessionRule === "choose") {
     const days = club.sessions.map((s) => s.day);
     const choices = days.map((d) => ({
-      v: d,
-      l: club.cost.perDay ? `${d} only — €${club.cost.from}` : `${d} only`,
+      value: d,
+      label: club.cost.perDay ? `${d} only — ${eur(club.cost.from)}` : `${d} only`,
     }));
     // multi-day combos only make sense for per-day-priced clubs; flat-price
     // choose clubs (robotics) are one-session-only by the booklet's rules
     if (club.cost.perDay && days.length > 1) {
-      choices.push({ v: days.join(","), l: `${days.join(" + ")} — €${club.cost.from * days.length}` });
+      choices.push({
+        value: days.join(","),
+        label: `${days.join(" + ")} — ${eur(club.cost.from * days.length)}`,
+      });
     }
-    const cur = pick.days.join(",");
-    const opts = choices.map((c) =>
-      `<option value="${c.v}"${cur === c.v ? " selected" : ""}>${esc(c.l)}</option>`).join("");
-    ctrls.push(sel("set-days", "Day choice", `<option value="">📅 which day(s)?</option>${opts}`));
+    ctrls.push(sel("set-days", "Day choice",
+      optionsHtml("📅 which day(s)?", choices, pick.days.join(","))));
   }
   if (club.cost.options) {
-    const opts = club.cost.options.map((o) =>
-      `<option value="${o.key}"${pick.option === o.key ? " selected" : ""}>${esc(o.label)} — €${o.amount.toLocaleString("en")}</option>`).join("");
-    ctrls.push(sel("set-option", "Price option", `<option value="">💶 which price option?</option>${opts}`));
+    const choices = club.cost.options.map((o) => ({
+      value: o.key,
+      label: `${o.label} — ${eur(o.amount)}`,
+    }));
+    ctrls.push(sel("set-option", "Price option",
+      optionsHtml("💶 which price option?", choices, pick.option ?? "")));
   }
   return ctrls.join("");
 }
 
+// Honest banner wording per clash kind — never promises a choice will fix it.
+function clashBanner(x, pickById) {
+  const names = `${esc(x.a.name)} and ${esc(x.b.name)}`;
+  if (x.severity === "definite") {
+    return `
+    <div class="clash-banner">
+      ⚠ Clash on <strong>${x.day}</strong>: ${names}.
+    </div>`;
+  }
+  if (x.reason === "unknown-time") {
+    const flex = [x.a, x.b].find((c) => c.sessionRule === "flexible") ?? x.b;
+    return `
+    <div class="clash-banner possible">
+      ⚠ Same day (<strong>${x.day}</strong>): ${names} —
+      ${esc(flex.name)}'s time is arranged individually, check it doesn't overlap.
+    </div>`;
+  }
+  const choose = [x.a, x.b].find(
+    (c) => c.sessionRule === "choose" && !(pickById.get(c.id)?.days.length)) ?? x.a;
+  return `
+    <div class="clash-banner possible">
+      ⚠ Possible clash on <strong>${x.day}</strong>: ${names} —
+      ${esc(choose.name)}'s day isn't chosen yet.
+    </div>`;
+}
+
+const FLOOR_NOTE = {
+  "days-undecided": "pick day(s) to fix per-day prices",
+  "options-undecided": "choose an option to fix the price",
+  range: "final price depends on arrangement",
+};
+
 function childCard(child) {
-  const picked = child.picks
-    .map((pick) => ({ club: CLUB_BY_ID[pick.id], pick }))
-    .filter((e) => e.club);
+  const picked = pickedEntries(child);
+  const pickById = new Map(picked.map((e) => [e.club.id, e.pick]));
   const clashes = findClashes(picked);
-  const { total, approx, medianClubs } = costSummary(picked);
+  const { total, floor, reasons } = costSummary(picked);
 
   const rows = picked.map(({ club, pick }) => {
     const tn = termNote(club);
     const controls = pickControls(child, club, pick);
+    const cost = pickCost(club, pick); // computed once per pick per render
     return `
     <div class="pick-row">
       <span>${esc(club.name)}${club.variant ? ` (${esc(club.variant)})` : ""}${
         tn ? ` <span class="term-flag">⏳ ${esc(tn)}</span>` : ""}</span>
       <span class="when">${esc(sessionsLabel(club, pick))}</span>
-      <span class="cost">${pickCostLabel(club, pick)}</span>
+      <span class="cost">${pickCostLabel(cost)}</span>
       <button class="unpick" data-act="unpick" data-child="${child.id}" data-id="${club.id}">remove</button>
     </div>
     ${controls ? `<div class="pick-controls">${controls}</div>` : ""}`;
   }).join("");
 
-  const clashBanners = clashes.map((x) => `
-    <div class="clash-banner${x.possible ? " possible" : ""}">
-      ${x.possible ? "⚠ Possible clash" : "⚠ Clash"} on <strong>${x.day}</strong>:
-      ${esc(x.a.name)} and ${esc(x.b.name)}${x.possible ? " — depends which day you choose" : ""}.
-    </div>`).join("");
+  const clashBanners = clashes.map((x) => clashBanner(x, pickById)).join("");
 
-  const totalNotes = [];
-  if (medianClubs.length) {
-    totalNotes.push(`~ median price used for ${medianClubs.map(esc).join(" & ")} — pick a price option to firm it up`);
-  }
-  if (picked.some(({ club, pick }) =>
-      club.sessionRule === "choose" && club.cost.perDay && !pick.days.length)) {
-    totalNotes.push("some picks are priced per chosen day — pick day(s) to fix the price");
-  }
+  const notes = reasons.map((r) => FLOOR_NOTE[r]).filter(Boolean);
   const total_ = picked.length
-    ? `<p class="total">Total: ${approx ? "≈ " : ""}€${total.toLocaleString("en")}/year${
-        totalNotes.length ? ` <small>(${totalNotes.join("; ")})</small>` : ""}</p>`
+    ? `<p class="total">Total: ${floor ? "from " : ""}${eur(total)}/year${
+        notes.length ? ` <small>(${notes.map(esc).join("; ")})</small>` : ""}</p>`
     : `<p class="empty-note">No picks yet — add clubs from the Browse tab.</p>`;
 
   return `
@@ -494,7 +588,7 @@ function childCard(child) {
         <button class="remove" data-act="remove-child" data-child="${child.id}">remove child</button>
       </h3>
       ${rows}${clashBanners}${total_}
-      ${picked.length ? weeklyStrip(picked, clashes) : ""}
+      ${picked.length ? weeklyStrip(picked) : ""}
     </div>`;
 }
 

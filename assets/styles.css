@@ -124,6 +124,7 @@ header p { font-size: 13px; margin: 0; opacity: .85; }
 .week .slot.clash { background: var(--warn); }
 .week .slot.maybe { outline: 2px dashed #c9a227; }
 .week .slot.flex { background: #fff; color: var(--navy); border: 1.5px dashed var(--navy); }
+.week .slot.flex.clash { background: var(--warn); color: #fff; border-color: var(--warn); }
 .flex-note { font-size: 12px; color: #555; margin-top: 6px; }
 
 footer { background: var(--navy); color: #e8e8ee; padding: 20px 16px 40px; font-size: 13px; line-height: 1.6; }
@@ -161,3 +162,5 @@ button.armed { background: var(--warn) !important; color: #fff !important; borde
   background: none; border: none; color: #fff; opacity: .7; cursor: pointer;
   font-size: 14px; margin-left: auto; padding: 2px 4px;
 }
+.toast.warn { background: var(--warn); border-left: 5px solid #7a1410; }
+.toast.warn .t-action { color: #ffe08a; }
