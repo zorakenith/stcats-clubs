@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { toMinutes, sessionsOverlap, effectiveSessions, newPick } from "../assets/logic.js";
-import { clubClash, findClashes } from "../assets/logic.js";
+import { toMinutes, sessionsOverlap, effectiveSessions, projectedSessions, newPick } from "../assets/logic.js";
+import { clubClash, findClashes, sessionClashMap } from "../assets/logic.js";
 import { costSummary, pickCost, termNote } from "../assets/logic.js";
 import { filterClubs, defaultFilters } from "../assets/logic.js";
 import { sortClubs } from "../assets/logic.js";
-import { loadState, saveState, emptyState, STORAGE_KEY } from "../assets/logic.js";
+import { loadState, saveState, emptyState, STORAGE_KEY, LEGACY_STORAGE_KEY } from "../assets/logic.js";
 import { CLUBS } from "../assets/clubs.js";
 
 test("toMinutes parses HH:MM", () => {
@@ -38,63 +38,134 @@ test("sessionsOverlap: identical Saturday slots overlap", () => {
 });
 
 const fixed = (id, sessions) => ({ id, name: id, sessions, sessionRule: "all" });
+const entry = (club, pick) => ({ club, pick: pick ?? newPick(club.id) });
+const pickOf = (club, days = [], option = null) => ({ ...newPick(club.id), days, option });
+
+const footballClub = {
+  id: "football", name: "Football", sessionRule: "choose",
+  sessions: [
+    { day: "Wed", start: "15:40", end: "16:40" },
+    { day: "Sat", start: "10:00", end: "11:00" },
+  ],
+};
+const swimFlexClub = {
+  id: "swimming", name: "Swimming", sessions: [], sessionRule: "flexible",
+  flexDays: ["Mon", "Tue", "Wed", "Thu", "Fri"], flexTime: { start: "15:40", end: "16:40" },
+};
+const musicFlexClub = {
+  id: "music-y2", name: "Music", sessions: [], sessionRule: "flexible",
+  flexDays: ["Mon", "Tue", "Wed", "Thu", "Fri"], flexTime: null,
+};
+
+test("projectedSessions: non-flexible clubs project their effective sessions", () => {
+  const art = fixed("art", [{ day: "Wed", start: "15:40", end: "16:40" }]);
+  assert.deepEqual(projectedSessions(art, newPick("art")), art.sessions);
+  assert.deepEqual(
+    projectedSessions(footballClub, pickOf(footballClub, ["Sat"])).map((s) => s.day),
+    ["Sat"]);
+});
+
+test("projectedSessions: placed flexible club projects its chosen day with flexTime", () => {
+  assert.deepEqual(projectedSessions(swimFlexClub, pickOf(swimFlexClub, ["Mon"])),
+    [{ day: "Mon", start: "15:40", end: "16:40" }]);
+  assert.deepEqual(projectedSessions(musicFlexClub, pickOf(musicFlexClub, ["Thu"])),
+    [{ day: "Thu", start: null, end: null }]);
+  assert.deepEqual(projectedSessions(swimFlexClub, newPick("swimming")), []);
+});
 
 test("clubClash: two fixed Monday 15:40 clubs clash definitely", () => {
   const a = fixed("rugby-y1", [{ day: "Mon", start: "15:40", end: "16:40" }]);
   const b = fixed("greek-myth", [{ day: "Mon", start: "15:40", end: "16:40" }]);
-  assert.deepEqual(clubClash(a, b), { day: "Mon", possible: false });
+  assert.deepEqual(clubClash(a, b, newPick(a.id), newPick(b.id)),
+    { day: "Mon", severity: "definite", reason: null, possible: false });
 });
 
-test("clubClash: flexible never clashes", () => {
-  const a = { id: "swimming", name: "Swimming", sessions: [], sessionRule: "flexible" };
+test("clubClash: unplaced flexible never clashes", () => {
   const b = fixed("rugby", [{ day: "Mon", start: "15:40", end: "16:40" }]);
-  assert.equal(clubClash(a, b), null);
+  assert.equal(clubClash(swimFlexClub, b, newPick("swimming"), newPick("rugby")), null);
+  assert.equal(clubClash(musicFlexClub, b, newPick("music-y2"), newPick("rugby")), null);
 });
 
-test("clubClash: choose-rule overlap is a possible clash", () => {
-  const football = {
-    id: "football", name: "Football", sessionRule: "choose",
-    sessions: [
-      { day: "Wed", start: "15:40", end: "16:40" },
-      { day: "Sat", start: "10:00", end: "11:00" },
-    ],
-  };
+test("clubClash: placed timed flexible vs overlapping fixed club is definite", () => {
+  const rugby = fixed("rugby", [{ day: "Mon", start: "15:40", end: "16:40" }]);
+  const hit = clubClash(swimFlexClub, rugby, pickOf(swimFlexClub, ["Mon"]), newPick("rugby"));
+  assert.deepEqual(hit, { day: "Mon", severity: "definite", reason: null, possible: false });
+});
+
+test("clubClash: placed untimed flexible on a shared day is possible (unknown-time)", () => {
+  const lego = fixed("lego", [{ day: "Thu", start: "15:40", end: "16:40" }]);
+  const hit = clubClash(musicFlexClub, lego, pickOf(musicFlexClub, ["Thu"]), newPick("lego"));
+  assert.deepEqual(hit, { day: "Thu", severity: "possible", reason: "unknown-time", possible: true });
+});
+
+test("clubClash: flexible placed on a non-colliding day → null", () => {
+  const rugby = fixed("rugby", [{ day: "Mon", start: "15:40", end: "16:40" }]);
+  assert.equal(clubClash(swimFlexClub, rugby, pickOf(swimFlexClub, ["Tue"]), newPick("rugby")), null);
+  assert.equal(clubClash(musicFlexClub, rugby, pickOf(musicFlexClub, ["Fri"]), newPick("rugby")), null);
+});
+
+test("clubClash: choose-rule overlap is a possible clash (undecided)", () => {
   const art = fixed("art", [{ day: "Wed", start: "15:40", end: "16:40" }]);
-  assert.deepEqual(clubClash(football, art), { day: "Wed", possible: true });
+  assert.deepEqual(clubClash(footballClub, art, newPick("football"), newPick("art")),
+    { day: "Wed", severity: "possible", reason: "undecided", possible: true });
 });
 
 test("clubClash: no shared day, no clash", () => {
   const a = fixed("a", [{ day: "Mon", start: "15:40", end: "16:40" }]);
   const b = fixed("b", [{ day: "Tue", start: "15:40", end: "16:40" }]);
-  assert.equal(clubClash(a, b), null);
+  assert.equal(clubClash(a, b, newPick("a"), newPick("b")), null);
 });
 
-const entry = (club, pick) => ({ club, pick: pick ?? newPick(club.id) });
-
 test("clubClash: choose club resolved onto a non-overlapping day → no clash", () => {
-  const football = {
-    id: "football", name: "Football", sessionRule: "choose",
-    sessions: [
-      { day: "Wed", start: "15:40", end: "16:40" },
-      { day: "Sat", start: "10:00", end: "11:00" },
-    ],
-  };
   const art = fixed("art", [{ day: "Wed", start: "15:40", end: "16:40" }]);
-  const satPick = { ...newPick("football"), days: ["Sat"] };
-  assert.equal(clubClash(football, art, satPick, newPick("art")), null);
+  assert.equal(clubClash(footballClub, art, pickOf(footballClub, ["Sat"]), newPick("art")), null);
 });
 
 test("clubClash: choose club resolved onto the overlapping day → definite clash", () => {
-  const football = {
-    id: "football", name: "Football", sessionRule: "choose",
+  const art = fixed("art", [{ day: "Wed", start: "15:40", end: "16:40" }]);
+  assert.deepEqual(clubClash(footballClub, art, pickOf(footballClub, ["Wed"]), newPick("art")),
+    { day: "Wed", severity: "definite", reason: null, possible: false });
+});
+
+test("sessionClashMap: marks only the colliding day of a decided choose club", () => {
+  const ballet = {
+    id: "ballet-y2", name: "Ballet", sessionRule: "choose",
     sessions: [
-      { day: "Wed", start: "15:40", end: "16:40" },
-      { day: "Sat", start: "10:00", end: "11:00" },
+      { day: "Fri", start: "15:40", end: "16:40" },
+      { day: "Sat", start: "09:30", end: "10:30" },
     ],
   };
+  const jewellery = fixed("future-creatives-y12", [{ day: "Fri", start: "15:40", end: "17:10" }]);
+  const map = sessionClashMap([
+    entry(ballet, pickOf(ballet, ["Fri", "Sat"])),
+    entry(jewellery),
+  ]);
+  assert.equal(map.get("ballet-y2|Fri"), "definite");
+  assert.equal(map.get("future-creatives-y12|Fri"), "definite");
+  assert.equal(map.has("ballet-y2|Sat"), false);
+});
+
+test("sessionClashMap: undecided choose pair is possible on colliding days only", () => {
   const art = fixed("art", [{ day: "Wed", start: "15:40", end: "16:40" }]);
-  const wedPick = { ...newPick("football"), days: ["Wed"] };
-  assert.deepEqual(clubClash(football, art, wedPick, newPick("art")), { day: "Wed", possible: false });
+  const map = sessionClashMap([entry(footballClub), entry(art)]);
+  assert.equal(map.get("football|Wed"), "possible");
+  assert.equal(map.get("art|Wed"), "possible");
+  assert.equal(map.has("football|Sat"), false);
+});
+
+test("sessionClashMap: definite wins over possible for the same key", () => {
+  const rugby = fixed("rugby", [{ day: "Mon", start: "15:40", end: "16:40" }]);
+  const cooking = fixed("cooking", [{ day: "Mon", start: "15:40", end: "16:40" }]);
+  const mondayChoose = {
+    id: "mon-choose", name: "MonChoose", sessionRule: "choose",
+    sessions: [
+      { day: "Mon", start: "15:40", end: "16:40" },
+      { day: "Tue", start: "15:40", end: "16:40" },
+    ],
+  };
+  const map = sessionClashMap([entry(rugby), entry(cooking), entry(mondayChoose)]);
+  assert.equal(map.get("rugby|Mon"), "definite"); // vs cooking, despite possible vs mon-choose
+  assert.equal(map.get("mon-choose|Mon"), "possible");
 });
 
 test("effectiveSessions: choose with decided days filters; undecided keeps all", () => {
@@ -123,23 +194,40 @@ test("costSummary: plain clubs sum exactly", () => {
     entry({ id: "p", name: "P", cost: { from: 350, perDay: false }, sessionRule: "all" }),
     entry({ id: "q", name: "Q", cost: { from: 320, perDay: false }, sessionRule: "all" }),
   ];
-  assert.deepEqual(costSummary(picked), { total: 670, approx: false, medianClubs: [] });
+  assert.deepEqual(costSummary(picked), { total: 670, floor: false, reasons: [] });
 });
 
-test("costSummary: undecided per-day choose club is approximate at single-day price", () => {
+test("costSummary: undecided per-day choose club is a floor at single-day price", () => {
   const picked = [
     entry({ id: "f", name: "F", cost: { from: 355, perDay: true }, sessionRule: "choose" }),
     entry({ id: "a", name: "A", cost: { from: 350, perDay: false }, sessionRule: "all" }),
   ];
-  assert.deepEqual(costSummary(picked), { total: 705, approx: true, medianClubs: [] });
+  assert.deepEqual(costSummary(picked), { total: 705, floor: true, reasons: ["days-undecided"] });
+});
+
+test("costSummary: reasons are deduped across picks", () => {
+  const perDay = (id) => entry({ id, name: id, cost: { from: 355, perDay: true }, sessionRule: "choose" });
+  const out = costSummary([perDay("f1"), perDay("f2"), entry(tennisLike)]);
+  assert.deepEqual(out.reasons, ["days-undecided", "options-undecided"]);
+  assert.equal(out.floor, true);
 });
 
 test("pickCost: per-day club with two chosen days doubles and becomes exact", () => {
   const club = { id: "b", name: "Ballet", cost: { from: 200, perDay: true }, sessionRule: "choose" };
   const both = pickCost(club, { ...newPick("b"), days: ["Fri", "Sat"] });
-  assert.deepEqual(both, { amount: 400, exact: true, medianUsed: false });
+  assert.deepEqual(both, { amount: 400, exact: true, reason: null });
   const one = pickCost(club, { ...newPick("b"), days: ["Sat"] });
-  assert.deepEqual(one, { amount: 200, exact: true, medianUsed: false });
+  assert.deepEqual(one, { amount: 200, exact: true, reason: null });
+});
+
+test("pickCost: undecided per-day choose club reports days-undecided", () => {
+  const club = { id: "b", name: "Ballet", cost: { from: 200, perDay: true }, sessionRule: "choose" };
+  assert.deepEqual(pickCost(club, newPick("b")), { amount: 200, exact: false, reason: "days-undecided" });
+});
+
+test("pickCost: cost range without options is a floor with reason 'range'", () => {
+  const club = { id: "r", name: "R", cost: { from: 690, to: 1350, perDay: false }, sessionRule: "flexible" };
+  assert.deepEqual(pickCost(club, newPick("r")), { amount: 690, exact: false, reason: "range" });
 });
 
 const tennisLike = {
@@ -155,25 +243,24 @@ const tennisLike = {
   },
 };
 
-test("pickCost: option clubs use the median when undecided (and say so)", () => {
-  // median of 390/528/768/1280 = (528+768)/2 = 648
+test("pickCost: option clubs floor at the cheapest option when undecided (and say so)", () => {
   assert.deepEqual(pickCost(tennisLike, newPick("tennis")),
-    { amount: 648, exact: false, medianUsed: true });
+    { amount: 390, exact: false, reason: "options-undecided" });
 });
 
 test("pickCost: chosen option is exact", () => {
   const pick = { ...newPick("tennis"), option: "group3" };
-  assert.deepEqual(pickCost(tennisLike, pick), { amount: 528, exact: true, medianUsed: false });
+  assert.deepEqual(pickCost(tennisLike, pick), { amount: 528, exact: true, reason: null });
 });
 
-test("costSummary: undecided option club is noted as median in the total", () => {
+test("costSummary: undecided option club is a floor with options-undecided reason", () => {
   const out = costSummary([entry(tennisLike)]);
-  assert.deepEqual(out, { total: 648, approx: true, medianClubs: ["Tennis"] });
+  assert.deepEqual(out, { total: 390, floor: true, reasons: ["options-undecided"] });
 });
 
 test("costSummary: free clubs add zero", () => {
   const picked = [entry({ id: "z", name: "Z", cost: { from: 0, perDay: false }, sessionRule: "all" })];
-  assert.deepEqual(costSummary(picked), { total: 0, approx: false, medianClubs: [] });
+  assert.deepEqual(costSummary(picked), { total: 0, floor: false, reasons: [] });
 });
 
 test("termNote: all-terms clubs show nothing, partial-terms clubs are named", () => {
@@ -363,6 +450,81 @@ test("loadState: unexpected version still loads validated children as v2", () =>
   assert.equal(out.children.length, 1);
 });
 
+test("loadState: legacy v1 key is read when the v2 key is absent (and normalized)", () => {
+  const s = fakeStorage({
+    [LEGACY_STORAGE_KEY]: JSON.stringify({
+      version: 1,
+      children: [{ id: "c1", name: "Sofia", year: "1", picks: ["cooking-y1", "swimming"] }],
+    }),
+  });
+  const out = loadState(s, makeClubById([cookingStub, swimmingStub]));
+  assert.deepEqual(out.children[0].picks, [
+    { id: "cooking-y1", days: [], option: null },
+    { id: "swimming", days: [], option: null },
+  ]);
+  // rollback safety: migration must not delete or overwrite the legacy key
+  assert.ok(s.getItem(LEGACY_STORAGE_KEY));
+  assert.equal(s.getItem(STORAGE_KEY), null);
+});
+
+test("loadState: v2 key takes precedence when both keys exist", () => {
+  const s = fakeStorage({
+    [LEGACY_STORAGE_KEY]: JSON.stringify({
+      version: 1,
+      children: [{ id: "old", name: "Old", year: "1", picks: [] }],
+    }),
+    [STORAGE_KEY]: JSON.stringify({
+      version: 2,
+      children: [{ id: "new", name: "New", year: "2", picks: [] }],
+    }),
+  });
+  const out = loadState(s, {});
+  assert.deepEqual(out.children.map((c) => c.id), ["new"]);
+});
+
+test("loadState: flexible days are validated against the club's flexDays", () => {
+  const swim = { ...swimmingStub, flexDays: ["Mon", "Tue", "Wed", "Thu", "Fri"] };
+  const s = fakeStorage({
+    [STORAGE_KEY]: JSON.stringify({
+      version: 2,
+      children: [{
+        id: "c1", name: "Leo", year: "2",
+        picks: [{ id: "swimming", days: ["Sat", "Tue"], option: null }],
+      }],
+    }),
+  });
+  const out = loadState(s, makeClubById([swim]));
+  assert.deepEqual(out.children[0].picks[0].days, ["Tue"]); // Sat not in flexDays
+});
+
+test("loadState: choose days are capped at the club's chooseMax in session order", () => {
+  const s = fakeStorage({
+    [STORAGE_KEY]: JSON.stringify({
+      version: 2,
+      children: [{
+        id: "c1", name: "Leo", year: "2",
+        picks: [{ id: "robotics-y12", days: ["Thu", "Tue"], option: null }],
+      }],
+    }),
+  });
+  const out = loadState(s, makeClubById([roboticsClub]));
+  assert.deepEqual(out.children[0].picks[0].days, ["Tue"]); // first chooseMax in session order
+});
+
+test("loadState: option is nulled when the club has no cost options list", () => {
+  const s = fakeStorage({
+    [STORAGE_KEY]: JSON.stringify({
+      version: 2,
+      children: [{
+        id: "c1", name: "Ann", year: "1",
+        picks: [{ id: "cooking-y1", days: [], option: "stale-key" }],
+      }],
+    }),
+  });
+  const out = loadState(s, makeClubById([cookingStub]));
+  assert.equal(out.children[0].picks[0].option, null);
+});
+
 test("empty filter arrays mean no constraint", () => {
   const out = filterClubs(CLUBS, { ...defaultFilters(), years: [] });
   assert.equal(out.length, CLUBS.length);
@@ -408,6 +570,7 @@ const swimClub = {
 const roboticsClub = {
   id: "robotics-y12",
   sessionRule: "choose",
+  chooseMax: 1,
   sessions: [
     { day: "Tue", start: "15:40", end: "16:50" },
     { day: "Thu", start: "15:40", end: "16:50" },

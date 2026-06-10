@@ -7,7 +7,7 @@
 //   sessionRule "choose") means the fee is per chosen day per week FOR THE
 //   WHOLE YEAR — total is cost.from × number of chosen days. cost.options
 //   lists mutually exclusive price variants {key, label, amount}; totals use
-//   the chosen option, or the median of the options flagged as an estimate.
+//   the chosen option, or the cheapest option flagged as a "from" floor.
 // - sessions lists potential slots; sessionRule: "all" = attend every one,
 //   "choose" = pick day(s), "flexible" = day arranged individually (empty sessions).
 // - flexible clubs carry flexDays (which weekdays the club may be placed on)
