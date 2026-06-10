@@ -37,6 +37,45 @@ test("every club record is well-formed", () => {
   }
 });
 
+test("per-day pricing only appears on choose-rule clubs (fee = €from × chosen days)", () => {
+  for (const c of CLUBS) {
+    if (c.cost.perDay) assert.equal(c.sessionRule, "choose", c.id);
+  }
+});
+
+test("cost options are well-formed and consistent with from/to", () => {
+  for (const c of CLUBS) {
+    if (!c.cost.options) continue;
+    const amounts = c.cost.options.map((o) => o.amount);
+    assert.ok(c.cost.options.length >= 2, c.id);
+    assert.equal(new Set(c.cost.options.map((o) => o.key)).size, c.cost.options.length, c.id);
+    for (const o of c.cost.options) {
+      assert.equal(typeof o.key, "string", c.id);
+      assert.ok(o.label.length > 0, c.id);
+      assert.ok(Number.isFinite(o.amount) && o.amount > 0, c.id);
+    }
+    assert.equal(Math.min(...amounts), c.cost.from, c.id);
+    assert.equal(Math.max(...amounts), c.cost.to, c.id);
+  }
+});
+
+test("flexible clubs declare valid flexDays and a null or HH:MM flexTime", () => {
+  for (const c of CLUBS) {
+    if (c.sessionRule !== "flexible") continue;
+    assert.ok(Array.isArray(c.flexDays) && c.flexDays.length > 0, c.id);
+    for (const d of c.flexDays) assert.ok(DAYS.includes(d), `${c.id}: ${d}`);
+    if (c.flexTime !== null) {
+      assert.match(c.flexTime.start, TIME, c.id);
+      assert.match(c.flexTime.end, TIME, c.id);
+    }
+  }
+});
+
+test("robotics-y12 caps choose days at one session", () => {
+  const robotics = CLUBS.find((c) => c.id === "robotics-y12");
+  assert.equal(robotics.chooseMax, 1);
+});
+
 test("sport clubs require medical id; free clubs cost 0", () => {
   for (const c of CLUBS) {
     if (c.pillar === "Sport") assert.equal(c.medicalId, true, c.id);
