@@ -427,6 +427,8 @@ function wire() {
 function renderFooter() {
   const d = GLOBAL_INFO.signupDates;
   $("#close-date").textContent = d.close;
+  // derived from the live code's storage key, so the stamp can't lie about the running version
+  $("#build-tag").textContent = `build ${STORAGE_KEY.replace("stcats-clubs-", "")}`;
   // intentionally unescaped: embeds <strong>; all values are code-controlled GLOBAL_INFO strings
   $("#key-dates").innerHTML = [
     `Sign-ups open: <strong>${d.open}</strong>`,
