@@ -59,6 +59,23 @@ test("cost options are well-formed and consistent with from/to", () => {
   }
 });
 
+test("flexible clubs declare valid flexDays and a null or HH:MM flexTime", () => {
+  for (const c of CLUBS) {
+    if (c.sessionRule !== "flexible") continue;
+    assert.ok(Array.isArray(c.flexDays) && c.flexDays.length > 0, c.id);
+    for (const d of c.flexDays) assert.ok(DAYS.includes(d), `${c.id}: ${d}`);
+    if (c.flexTime !== null) {
+      assert.match(c.flexTime.start, TIME, c.id);
+      assert.match(c.flexTime.end, TIME, c.id);
+    }
+  }
+});
+
+test("robotics-y12 caps choose days at one session", () => {
+  const robotics = CLUBS.find((c) => c.id === "robotics-y12");
+  assert.equal(robotics.chooseMax, 1);
+});
+
 test("sport clubs require medical id; free clubs cost 0", () => {
   for (const c of CLUBS) {
     if (c.pillar === "Sport") assert.equal(c.medicalId, true, c.id);

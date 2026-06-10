@@ -10,6 +10,11 @@
 //   the chosen option, or the median of the options flagged as an estimate.
 // - sessions lists potential slots; sessionRule: "all" = attend every one,
 //   "choose" = pick day(s), "flexible" = day arranged individually (empty sessions).
+// - flexible clubs carry flexDays (which weekdays the club may be placed on)
+//   and flexTime ({start,end} when the slot time is fixed, or null when the
+//   time is arranged individually too).
+// - chooseMax (on "choose" clubs) caps how many of the listed days may be
+//   selected; absent = all listed days allowed.
 
 export const CLUBS = [
   // ---------- THE ARTS ----------
@@ -55,7 +60,9 @@ export const CLUBS = [
   {
     id: "music-y2", name: "After-School Music (instrument/voice)", pillar: "Arts",
     years: ["2"], variant: null,
-    sessions: [], sessionRule: "flexible", termLabel: "Full year (30 lessons)",
+    sessions: [], sessionRule: "flexible",
+    flexDays: ["Mon", "Tue", "Wed", "Thu", "Fri"], flexTime: null,
+    termLabel: "Full year (30 lessons)",
     terms: { autumn: true, spring: true, summer: true },
     cost: {
       display: "€690–1,350/year", from: 690, to: 1350, perDay: false,
@@ -90,7 +97,7 @@ export const CLUBS = [
       { day: "Tue", start: "15:40", end: "16:50" },
       { day: "Thu", start: "15:40", end: "16:50" },
     ],
-    sessionRule: "choose", termLabel: "Sept–June",
+    sessionRule: "choose", chooseMax: 1, termLabel: "Sept–June",
     terms: { autumn: true, spring: true, summer: true },
     cost: { display: "€600/year", from: 600, perDay: false }, free: false,
     teacher: "STEM Education team (stem.edu.gr)",
@@ -296,7 +303,9 @@ export const CLUBS = [
   {
     id: "swimming", name: "Swimming", pillar: "Sport",
     years: ["1", "2"], variant: null,
-    sessions: [], sessionRule: "flexible", termLabel: "Autumn & Summer blocks only",
+    sessions: [], sessionRule: "flexible",
+    flexDays: ["Mon", "Tue", "Wed", "Thu", "Fri"], flexTime: { start: "15:40", end: "16:40" },
+    termLabel: "Autumn & Summer blocks only",
     terms: { autumn: true, spring: false, summer: true },
     cost: {
       display: "€75 per 6-week block", from: 75, to: 150, perDay: false,
@@ -314,7 +323,9 @@ export const CLUBS = [
   {
     id: "tennis", name: "Tennis", pillar: "Sport",
     years: ["1", "2"], variant: null,
-    sessions: [], sessionRule: "flexible", termLabel: "By request",
+    sessions: [], sessionRule: "flexible",
+    flexDays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], flexTime: null,
+    termLabel: "By request",
     terms: { autumn: true, spring: true, summer: true },
     cost: {
       display: "€390–1,280/year", from: 390, to: 1280, perDay: false,
