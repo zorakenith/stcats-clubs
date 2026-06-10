@@ -247,8 +247,28 @@ function fakeStorage(initial = {}) {
   };
 }
 
+// Minimal club stubs for existing loadState tests.
+// Each stub carries only the fields normalizePick touches: id, sessionRule, sessions, cost.
+const cookingStub = { id: "cooking-y1", sessionRule: "all", sessions: [{ day: "Mon", start: "15:40", end: "16:40" }], cost: { from: 370 } };
+const swimmingStub = {
+  id: "swimming", sessionRule: "flexible", sessions: [], cost: {
+    from: 75,
+    options: [
+      { key: "autumn", label: "Autumn only", amount: 75 },
+      { key: "summer", label: "Summer only", amount: 75 },
+      { key: "both", label: "Both blocks", amount: 150 },
+    ],
+  },
+};
+const balletStub = {
+  id: "ballet-y2", sessionRule: "choose",
+  sessions: [{ day: "Fri", start: "15:40", end: "16:40" }, { day: "Sat", start: "09:30", end: "10:30" }],
+  cost: { from: 200, perDay: true },
+};
+const artStub = { id: "art-y12", sessionRule: "all", sessions: [{ day: "Wed", start: "15:40", end: "16:40" }], cost: { from: 350 } };
+
 test("loadState: empty storage gives empty state", () => {
-  assert.deepEqual(loadState(fakeStorage(), new Set()), emptyState());
+  assert.deepEqual(loadState(fakeStorage(), {}), emptyState());
 });
 
 test("save then load round-trips", () => {
@@ -261,7 +281,7 @@ test("save then load round-trips", () => {
     }],
   };
   saveState(s, state);
-  assert.deepEqual(loadState(s, new Set(["cooking-y1"])), state);
+  assert.deepEqual(loadState(s, makeClubById([cookingStub])), state);
 });
 
 test("loadState: migrates version-1 string picks to pick objects", () => {
@@ -271,7 +291,7 @@ test("loadState: migrates version-1 string picks to pick objects", () => {
       children: [{ id: "c1", name: "Sofia", year: "1", picks: ["cooking-y1", "swimming"] }],
     }),
   });
-  const out = loadState(s, new Set(["cooking-y1", "swimming"]));
+  const out = loadState(s, makeClubById([cookingStub, swimmingStub]));
   assert.equal(out.version, 2);
   assert.deepEqual(out.children[0].picks, [
     { id: "cooking-y1", days: [], option: null },
@@ -292,7 +312,7 @@ test("loadState: keeps chosen days/option, prunes invalid days and option types"
       }],
     }),
   });
-  const out = loadState(s, new Set(["swimming", "ballet-y2"]));
+  const out = loadState(s, makeClubById([swimmingStub, balletStub]));
   assert.deepEqual(out.children[0].picks, [
     { id: "swimming", days: ["Tue"], option: "both" },
     { id: "ballet-y2", days: [], option: null },
@@ -301,7 +321,7 @@ test("loadState: keeps chosen days/option, prunes invalid days and option types"
 
 test("loadState: corrupt JSON resets to empty state", () => {
   const s = fakeStorage({ [STORAGE_KEY]: "{not json" });
-  assert.deepEqual(loadState(s, new Set()), emptyState());
+  assert.deepEqual(loadState(s, {}), emptyState());
 });
 
 test("loadState: unknown club ids are pruned", () => {
@@ -310,7 +330,7 @@ test("loadState: unknown club ids are pruned", () => {
     version: 1,
     children: [{ id: "c1", name: "Leo", year: "2", picks: ["gone-club", "art-y12"] }],
   });
-  const out = loadState(s, new Set(["art-y12"]));
+  const out = loadState(s, makeClubById([artStub]));
   assert.deepEqual(out.children[0].picks, [{ id: "art-y12", days: [], option: null }]);
 });
 
@@ -318,7 +338,7 @@ test("loadState: malformed children entries are dropped", () => {
   const s = fakeStorage({
     [STORAGE_KEY]: JSON.stringify({ version: 1, children: [{ bogus: true }, null] }),
   });
-  assert.deepEqual(loadState(s, new Set()).children, []);
+  assert.deepEqual(loadState(s, {}).children, []);
 });
 
 test("loadState: duplicate picks are deduped", () => {
@@ -327,7 +347,7 @@ test("loadState: duplicate picks are deduped", () => {
     version: 1,
     children: [{ id: "c1", name: "Ann", year: "1", picks: ["art-y12", "art-y12"] }],
   });
-  const out = loadState(s, new Set(["art-y12"]));
+  const out = loadState(s, makeClubById([artStub]));
   assert.deepEqual(out.children[0].picks, [{ id: "art-y12", days: [], option: null }]);
 });
 
@@ -338,7 +358,7 @@ test("loadState: unexpected version still loads validated children as v2", () =>
       children: [{ id: "c1", name: "Ann", year: "1", picks: ["art-y12"] }],
     }),
   });
-  const out = loadState(s, new Set(["art-y12"]));
+  const out = loadState(s, makeClubById([artStub]));
   assert.equal(out.version, 2);
   assert.equal(out.children.length, 1);
 });
@@ -353,4 +373,151 @@ test("combined filters: year + pillar + freeOnly", () => {
     ...defaultFilters(), years: ["2"], pillars: ["Leadership"], freeOnly: true,
   });
   assert.deepEqual(out.map((c) => c.id), ["french-singing-y2"]);
+});
+
+// ---------- club-aware loadState (findings 1+2) ----------
+
+// Minimal club fixtures used by the new loadState tests.
+// clubById is a plain object: id -> club record.
+function makeClubById(clubs) {
+  return Object.fromEntries(clubs.map((c) => [c.id, c]));
+}
+
+const balletClub = {
+  id: "ballet-y2",
+  sessionRule: "choose",
+  sessions: [{ day: "Fri", start: "15:40", end: "16:40" }, { day: "Sat", start: "09:30", end: "10:30" }],
+  cost: { from: 200, perDay: true },
+  terms: { autumn: true, spring: true, summer: true },
+};
+
+const swimClub = {
+  id: "swimming",
+  sessionRule: "flexible",
+  sessions: [],
+  cost: {
+    from: 75,
+    options: [
+      { key: "autumn", label: "Autumn only", amount: 75 },
+      { key: "both", label: "Both blocks", amount: 150 },
+    ],
+  },
+  terms: { autumn: true, spring: false, summer: true },
+};
+
+const roboticsClub = {
+  id: "robotics-y12",
+  sessionRule: "choose",
+  sessions: [
+    { day: "Tue", start: "15:40", end: "16:50" },
+    { day: "Thu", start: "15:40", end: "16:50" },
+  ],
+  cost: { from: 600, perDay: false },
+  terms: { autumn: true, spring: true, summer: true },
+};
+
+const artClub = {
+  id: "art-y12",
+  sessionRule: "all",
+  sessions: [{ day: "Wed", start: "15:40", end: "16:40" }],
+  cost: { from: 350, perDay: false },
+  terms: { autumn: true, spring: true, summer: true },
+};
+
+const tennisClub = {
+  id: "tennis",
+  sessionRule: "flexible",
+  sessions: [],
+  cost: {
+    from: 390,
+    options: [
+      { key: "group4-6", label: "Group of 4–6", amount: 390 },
+      { key: "group3", label: "Group of 3", amount: 528 },
+    ],
+  },
+  terms: { autumn: true, spring: true, summer: true },
+};
+
+test("loadState: choose-club days pruned to real session days and reordered", () => {
+  // ballet-y2 has sessions Fri then Sat; stored days ["Sat","Mon","Fri"] → ["Fri","Sat"]
+  const s = fakeStorage({
+    [STORAGE_KEY]: JSON.stringify({
+      version: 2,
+      children: [{
+        id: "c1", name: "Leo", year: "2",
+        picks: [{ id: "ballet-y2", days: ["Sat", "Mon", "Fri"], option: null }],
+      }],
+    }),
+  });
+  const clubById = makeClubById([balletClub]);
+  const out = loadState(s, clubById);
+  assert.deepEqual(out.children[0].picks[0].days, ["Fri", "Sat"]);
+});
+
+test("loadState: days cleared for all-rule clubs", () => {
+  // art-y12 is "all" rule; any stored days are meaningless and should be dropped
+  const s = fakeStorage({
+    [STORAGE_KEY]: JSON.stringify({
+      version: 2,
+      children: [{
+        id: "c1", name: "Ann", year: "1",
+        picks: [{ id: "art-y12", days: ["Wed", "Fri"], option: null }],
+      }],
+    }),
+  });
+  const clubById = makeClubById([artClub]);
+  const out = loadState(s, clubById);
+  assert.deepEqual(out.children[0].picks[0].days, []);
+});
+
+test("loadState: stale option key nulled when not in club cost options", () => {
+  // tennis previously had key "group3"; now stored but still valid — swap to test a gone key
+  const s = fakeStorage({
+    [STORAGE_KEY]: JSON.stringify({
+      version: 2,
+      children: [{
+        id: "c1", name: "Mia", year: "1",
+        picks: [{ id: "tennis", days: [], option: "gone-key" }],
+      }],
+    }),
+  });
+  const clubById = makeClubById([tennisClub]);
+  const out = loadState(s, clubById);
+  assert.equal(out.children[0].picks[0].option, null);
+});
+
+test("loadState: valid option key survives", () => {
+  const s = fakeStorage({
+    [STORAGE_KEY]: JSON.stringify({
+      version: 2,
+      children: [{
+        id: "c1", name: "Mia", year: "1",
+        picks: [{ id: "tennis", days: [], option: "group3" }],
+      }],
+    }),
+  });
+  const clubById = makeClubById([tennisClub]);
+  const out = loadState(s, clubById);
+  assert.equal(out.children[0].picks[0].option, "group3");
+});
+
+// ---------- termNote endsEarly (finding 4) ----------
+
+test("termNote: all-terms club with endsEarly returns 'Ends in <month>'", () => {
+  const club = { terms: { autumn: true, spring: true, summer: true }, endsEarly: "May" };
+  assert.equal(termNote(club), "Ends in May");
+});
+
+test("termNote: partial-terms club with endsEarly appends ', ends in <month>'", () => {
+  const club = { terms: { autumn: true, spring: false, summer: true }, endsEarly: "May" };
+  assert.equal(termNote(club), "Autumn & Summer only, ends in May");
+});
+
+// ---------- data checks: four Sept–May clubs have endsEarly (finding 4) ----------
+
+test("Sept–May clubs carry endsEarly:'May'", () => {
+  const byId = Object.fromEntries(CLUBS.map((c) => [c.id, c]));
+  for (const id of ["arch-crafts-y12", "little-arch-draw-y12", "little-arch-design-y2", "future-creatives-y12"]) {
+    assert.equal(byId[id].endsEarly, "May", `${id} should have endsEarly:'May'`);
+  }
 });

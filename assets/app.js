@@ -6,7 +6,6 @@ import {
 } from "./logic.js";
 
 // ---------- state ----------
-const VALID_IDS = new Set(CLUBS.map((c) => c.id));
 const CLUB_BY_ID = Object.fromEntries(CLUBS.map((c) => [c.id, c]));
 let storagePersistent = true;
 function safeStorage() {
@@ -25,7 +24,7 @@ function safeStorage() {
   }
 }
 const storage = safeStorage();
-let state = loadState(storage, VALID_IDS);
+let state = loadState(storage, CLUB_BY_ID);
 let filters = defaultFilters();
 let sortKey = "name";
 const expanded = new Set(); // club ids with open details
@@ -41,6 +40,8 @@ const $ = (sel) => document.querySelector(sel);
 const esc = (s) =>
   String(s).replace(/[&<>"']/g, (ch) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+const hasPick = (child, clubId) => child.picks.some((p) => p.id === clubId);
+const findChild = (id) => state.children.find((c) => c.id === id);
 
 function sessionsLabel(club, pick) {
   if (club.sessionRule === "flexible") {
@@ -102,7 +103,7 @@ function armOrFire(btn, armedLabel, fire) {
 // ---------- browse view ----------
 function pickedByNames(clubId) {
   return state.children
-    .filter((ch) => ch.picks.some((p) => p.id === clubId))
+    .filter((ch) => hasPick(ch, clubId))
     .map((ch) => ch.name);
 }
 
@@ -127,7 +128,7 @@ function clubCard(club) {
 
   const inPlanOf = pickedByNames(club.id);
   const eligible = state.children.filter((ch) => club.years.includes(ch.year));
-  const candidates = eligible.filter((ch) => !ch.picks.some((p) => p.id === club.id));
+  const candidates = eligible.filter((ch) => !hasPick(ch, club.id));
   const allAdded = inPlanOf.length > 0 && eligible.length > 0 && candidates.length === 0;
   const addBtn = allAdded
     ? `<span class="added-done">✓ Added</span>`
@@ -199,7 +200,7 @@ function handleAdd(clubId) {
     toast(`${club.name} is for Year ${club.years.join(" & ")} only — none of your children match.`);
     return;
   }
-  const candidates = eligible.filter((ch) => !ch.picks.some((p) => p.id === clubId));
+  const candidates = eligible.filter((ch) => !hasPick(ch, clubId));
   if (candidates.length === 0) {
     toast("Already in the plan — manage picks on the My children tab.");
     return;
@@ -272,9 +273,9 @@ function wire() {
     } else if (btn.dataset.act === "add") {
       handleAdd(btn.dataset.id);
     } else if (btn.dataset.act === "add-for") {
-      const child = state.children.find((c) => c.id === btn.dataset.child);
+      const child = findChild(btn.dataset.child);
       const club = CLUB_BY_ID[btn.dataset.id];
-      if (child && club && !child.picks.some((p) => p.id === club.id)) addPick(child, club);
+      if (child && club && !hasPick(child, club.id)) addPick(child, club);
     } else if (btn.dataset.act === "chooser-cancel") {
       chooserFor = null;
       renderBrowse();
@@ -300,7 +301,7 @@ function wire() {
   $("#children-list").addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-act]");
     if (!btn) return;
-    const child = state.children.find((c) => c.id === btn.dataset.child);
+    const child = findChild(btn.dataset.child);
     if (!child) return;
     if (btn.dataset.act === "remove-child") {
       armOrFire(btn, "tap again to remove", () => {
@@ -321,7 +322,7 @@ function wire() {
   $("#children-list").addEventListener("change", (e) => {
     const sel = e.target.closest("select[data-act]");
     if (!sel) return;
-    const child = state.children.find((c) => c.id === sel.dataset.child);
+    const child = findChild(sel.dataset.child);
     const pick = child?.picks.find((p) => p.id === sel.dataset.id);
     if (!pick) return;
     if (sel.dataset.act === "set-days") {
@@ -329,8 +330,12 @@ function wire() {
     } else if (sel.dataset.act === "set-option") {
       pick.option = sel.value || null;
     }
+    const { act, child: childId, id: clubId } = sel.dataset;
     persist();
     renderKids();
+    document.querySelector(
+      `select[data-act="${act}"][data-child="${childId}"][data-id="${clubId}"]`
+    )?.focus();
   });
 
   $("#clear-data").addEventListener("click", (e) => {

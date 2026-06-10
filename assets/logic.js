@@ -96,9 +96,15 @@ export function costSummary(picked) {
 const TERM_LABELS = [["autumn", "Autumn"], ["spring", "Spring"], ["summer", "Summer"]];
 
 // "" when a club runs all three terms, otherwise e.g. "Autumn & Summer only".
+// If club.endsEarly is set (e.g. "May"), appends or returns an "Ends in May" note.
 export function termNote(club) {
   const runs = TERM_LABELS.filter(([k]) => club.terms[k]).map(([, label]) => label);
-  return runs.length === TERM_LABELS.length ? "" : `${runs.join(" & ")} only`;
+  const allTerms = runs.length === TERM_LABELS.length;
+  const base = allTerms ? "" : `${runs.join(" & ")} only`;
+  if (club.endsEarly) {
+    return base ? `${base}, ends in ${club.endsEarly}` : `Ends in ${club.endsEarly}`;
+  }
+  return base;
 }
 
 export function defaultFilters() {
@@ -137,18 +143,40 @@ export function emptyState() {
 }
 
 // Version 1 stored picks as bare club-id strings; version 2 as pick objects.
-function normalizePick(raw, validClubIds) {
+// clubById: plain object or Map of id → club record (must have sessionRule, sessions, cost).
+function normalizePick(raw, clubById) {
   const p = typeof raw === "string" ? { id: raw } : raw;
-  if (!p || typeof p !== "object" || typeof p.id !== "string" || !validClubIds.has(p.id)) {
-    return null;
+  if (!p || typeof p !== "object" || typeof p.id !== "string") return null;
+  const club = clubById instanceof Map ? clubById.get(p.id) : clubById[p.id];
+  if (!club) return null;
+
+  let days;
+  if (club.sessionRule === "all") {
+    // days are meaningless for "all" clubs — always force to empty
+    days = [];
+  } else if (club.sessionRule === "choose") {
+    // keep only days that are actual session days, then re-order to session order
+    const sessionDays = club.sessions.map((s) => s.day);
+    const validSet = new Set(Array.isArray(p.days) ? p.days : []);
+    days = sessionDays.filter((d) => validSet.has(d));
+  } else {
+    // flexible: keep any DAY_ORDER day (deduped)
+    days = Array.isArray(p.days)
+      ? [...new Set(p.days.filter((d) => DAY_ORDER.includes(d)))]
+      : [];
   }
-  const days = Array.isArray(p.days)
-    ? [...new Set(p.days.filter((d) => DAY_ORDER.includes(d)))]
-    : [];
-  return { id: p.id, days, option: typeof p.option === "string" ? p.option : null };
+
+  // Validate option against club's cost options list; null out if stale
+  let option = typeof p.option === "string" ? p.option : null;
+  if (option !== null && club.cost.options) {
+    if (!club.cost.options.some((o) => o.key === option)) option = null;
+  }
+
+  return { id: p.id, days, option };
 }
 
-export function loadState(storage, validClubIds) {
+// clubById: plain object (id → club record) — replaces the former validClubIds Set.
+export function loadState(storage, clubById) {
   let raw;
   try {
     raw = JSON.parse(storage.getItem(STORAGE_KEY) ?? "null");
@@ -166,7 +194,7 @@ export function loadState(storage, validClubIds) {
       const seen = new Set();
       const picks = [];
       for (const rawPick of ch.picks) {
-        const p = normalizePick(rawPick, validClubIds);
+        const p = normalizePick(rawPick, clubById);
         if (p && !seen.has(p.id)) {
           seen.add(p.id);
           picks.push(p);
